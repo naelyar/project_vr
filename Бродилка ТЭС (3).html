@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Бродилка ТЭС</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: учебный тренажёр от первого лица, спокойный HUD поверх цеха
+   IDEA обход смены: щит управления, машзал с питательными насосами, щитовая 6 кВ, фронт котла
+   PICTURE весь экран — 3D-цех; HUD как пластиковые таблички и пейджер оператора
+   COLOUR цех серо-зелёный, трубы по ГОСТ 14202 (вода зелёная, пар красный), лампы красная/зелёная, жёлтая сигнализация
+   TYPE Golos Text
+   LAYOUT 3D на весь экран; слева задание, справа сообщения, по центру прицел и подсказка, справа карточка оборудования */
+:root{color-scheme:dark;--ink:#eef3ef;--mute:#a9b8ae;--pan:rgba(14,22,18,.84);--line:rgba(255,255,255,.14);--red:#ff5a52;--grn:#43d17c;--al:#f2b417;--cmd:#7fb2ff}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;background:#0d1310;color:var(--ink);font:15px/1.45 "Golos Text",system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+#view{position:fixed;inset:0}
+#view canvas{display:block;width:100%;height:100%;cursor:crosshair}
+.hud{position:fixed;pointer-events:none;z-index:2}
+.pn{background:var(--pan);border:1px solid var(--line);border-radius:10px;padding:10px 12px;backdrop-filter:blur(4px)}
+#cross{left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff;opacity:.85;box-shadow:0 0 2px #000}
+#cross:before{left:10px;top:3px;width:2px;height:16px}#cross:after{top:10px;left:3px;height:2px;width:16px}
+#cross.on:before,#cross.on:after{background:var(--al);opacity:1}
+#prompt{left:50%;top:calc(50% + 30px);transform:translateX(-50%);text-align:center;white-space:nowrap;display:none}
+#prompt b{display:block;font-size:16px}
+#prompt span{color:var(--mute);font-size:14px}
+#prompt em{display:block;font-style:normal;font-weight:600;font-size:15px;margin:1px 0 3px}#prompt em:empty{display:none}#prompt em.al{color:var(--al)}
+.k{display:inline-block;min-width:22px;padding:1px 6px;border:1px solid var(--mute);border-radius:5px;font-weight:700;font-size:13px;margin-right:4px;color:var(--ink)}
+#holdbar{height:5px;border-radius:3px;background:rgba(255,255,255,.15);margin-top:6px;overflow:hidden;display:none}
+#holdbar i{display:block;height:100%;width:0;background:var(--al)}
+#task{left:14px;top:14px;width:min(360px,44vw)}
+#task h2{margin:0;font-size:16px;line-height:1.2}
+#task .sub{color:var(--mute);font-size:13px;margin:2px 0 6px}
+#task ol{margin:6px 0 0;padding-left:20px;font-size:13.5px}
+#task li{margin:2px 0}
+#task li.d{color:var(--grn);text-decoration:line-through;text-decoration-color:rgba(67,209,124,.5)}
+#task li.nx{color:var(--al);font-weight:600}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.clock{font-weight:700;font-variant-numeric:tabular-nums;font-size:18px}
+#msgs{right:14px;top:14px;width:min(380px,44vw);display:grid;gap:6px}
+#msgs div{background:var(--pan);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13.5px}
+#msgs .msg{border-color:rgba(127,178,255,.5)}#msgs .err{border-color:var(--red);color:#ffd2cf}#msgs .alarm{border-color:var(--al);color:#ffe7a6}#msgs .chk{border-color:rgba(67,209,124,.6)}
+#msgs time{color:var(--mute);margin-right:6px;font-variant-numeric:tabular-nums}
+#info{right:14px;top:50%;transform:translateY(-50%);width:min(340px,40vw);display:none}
+#info h3{margin:0 0 2px;font-size:16px}
+#info .st{margin:6px 0;font-size:14px}
+#info .d{color:var(--mute);font-size:13.5px;margin:6px 0 0}
+#params{left:14px;bottom:14px;display:grid;grid-template-columns:repeat(3,auto);gap:4px 14px;font-size:13px}
+#params b{font-size:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#params small{display:block;color:var(--mute)}
+#params .warn b{color:var(--al)}#params .bad b{color:var(--red)}
+#keys{right:14px;bottom:14px;font-size:13px;color:var(--mute);text-align:right}
+#where{left:50%;top:14px;transform:translateX(-50%);font-size:14px;font-weight:600;white-space:nowrap}
+#bMenu{position:fixed;z-index:3;left:50%;top:62px;transform:translateX(-50%);min-height:34px;padding:4px 12px;font-size:13px;background:var(--pan)}
+#note{color:var(--al)}
+#beta{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;z-index:3}
+.ov{position:fixed;inset:0;background:rgba(6,10,8,.7);display:none;place-items:center;padding:16px;z-index:9;overflow:auto}
+.ov.show{display:grid}
+.box{background:#141c18;border:1px solid var(--line);border-radius:14px;max-width:940px;width:100%;padding:clamp(16px,3vw,28px)}
+.box h1{font-size:clamp(28px,4vw,44px);line-height:1.05;margin:0 0 8px;letter-spacing:-.02em}
+.box h2{font-size:clamp(26px,3.4vw,38px);line-height:1.05;margin:0 0 6px}
+.box p{margin:6px 0;color:#d7e0da}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin:16px 0}
+.mode{text-align:left;border:2px solid var(--line);background:#1b2520;border-radius:12px;padding:14px;display:grid;gap:6px}
+.mode.sel{border-color:var(--cmd)}
+.mode b{font-size:17px}.mode span{color:var(--mute);font-size:14px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:6px 16px;font-size:14px;margin:10px 0 16px;color:#d7e0da}
+.btn{border:1px solid var(--line);background:#1b2520;border-radius:8px;min-height:42px;padding:6px 14px}
+.btn.pri{background:#2f6fe0;border-color:#2f6fe0;font-weight:600;color:#fff}
+.btn:focus-visible,.mode:focus-visible{outline:2px solid var(--cmd);outline-offset:2px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.verdict{font-size:clamp(36px,6vw,58px);font-weight:700;line-height:1}
+.verdict.ok{color:var(--grn)}.verdict.no{color:var(--red)}
+.kpi{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:14px 0}
+.kpi div{background:#1b2520;border-radius:8px;padding:10px}
+.kpi small{display:block;color:var(--mute);font-size:13px}
+.kpi b{font-size:24px;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+.etal{list-style:none;padding:0;margin:0;font-size:14px}
+.etal li{display:grid;grid-template-columns:1.6em minmax(0,1fr) auto;gap:6px;padding:5px 0;border-bottom:1px solid var(--line)}
+.etal .t{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ok-c{color:var(--grn);font-weight:700}.no-c{color:var(--red);font-weight:700}.wa-c{color:var(--al);font-weight:700}
+.errs{font-size:14px;padding-left:18px;margin:0}.errs li{margin-bottom:8px}.errs small{display:block;color:var(--mute)}
+h4{margin:14px 0 6px;font-size:15px}
+.fl{position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center,rgba(220,30,30,0) 40%,rgba(220,30,30,.7));opacity:0}
+.fl.fade{transition:opacity 1.1s ease-out}
+#crit{position:fixed;left:50%;top:26%;transform:translateX(-50%);z-index:5;text-align:center;background:rgba(120,10,10,.88);border:2px solid #ff6a5f;border-radius:12px;padding:14px 22px;display:none;max-width:min(640px,90vw)}
+#crit.show{display:block}
+#crit b{display:block;font-size:clamp(20px,2.6vw,28px);line-height:1.2;margin-top:4px}#crit span{display:block;margin-top:6px;font-size:15px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:4px 0 14px}
+.fields label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.fields input{font:inherit;font-size:16px;color:var(--ink);background:#0f1613;border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:42px}
+.fields input:focus-visible{outline:2px solid var(--cmd)}
+.paper{background:#fbfaf6;color:#18211c;border-radius:6px;padding:clamp(14px,3vw,30px);font-size:14px;line-height:1.45}
+.paper .ph{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;border-bottom:2px solid #18211c;padding-bottom:10px;margin-bottom:12px}
+.paper .ph b{font-size:clamp(18px,2.4vw,24px);display:block}.paper .ph span{color:#56625a;font-size:13px}
+.stamp{border:3px solid;border-radius:8px;padding:6px 12px;font-weight:700;font-size:18px;transform:rotate(-4deg);white-space:nowrap}
+.stamp.ok{color:#14803d}.stamp.no{color:#b3261e}
+.paper table{border-collapse:collapse;width:100%}.paper th,.paper td{text-align:left;vertical-align:top;padding:5px 8px;border-bottom:1px solid #d9d6cc}
+.paper .kv th{width:38%;color:#56625a;font-weight:500}.paper .grid thead th{border-bottom:2px solid #18211c}
+.paper td.bad{color:#b3261e;font-weight:600}.paper h4{margin:16px 0 6px}.paper ol{margin:0;padding-left:20px}.paper .note{color:#56625a;font-size:13px}
+.paper .sign{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;margin-top:22px}.scroll{overflow-x:auto}
+@media(max-width:760px){#task{width:calc(100vw - 28px)}#msgs{top:auto;bottom:120px;left:14px;right:14px;width:auto}#info{top:auto;bottom:190px;transform:none;left:14px;right:14px;width:auto}#keys,#where{display:none}.two{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div id="view"></div>
+<div class="fl" id="flash"></div>
+<div id="crit"><small id="critH" style="display:block;text-transform:uppercase;letter-spacing:.06em;font-size:13px;color:#ffb3ad">Критическая ошибка · тренировка остановлена</small><b id="critT"></b><span id="critC"></span></div>
+<div class="hud" id="cross"></div>
+<div class="hud pn" id="prompt"><b id="pName"></b><em id="pLive"></em><span id="pAct"></span><div id="holdbar"><i id="holdi"></i></div></div>
+<div class="hud pn" id="task"><div class="row"><h2 id="tTitle">Бродилка ТЭС</h2><span class="clock" id="clock">00:00</span></div><div class="sub" id="tSub"></div><ol id="tList"></ol></div>
+<div class="hud pn" id="where"></div>
+<button class="btn" id="bMenu" type="button">Меню · Esc</button>
+<div class="hud" id="msgs"></div>
+<div class="hud pn" id="info"><h3 id="iN"></h3><div class="st" id="iS"></div><div class="d" id="iD"></div></div>
+<div class="hud pn" id="params"></div>
+<div class="hud pn" id="keys"><span class="k">WASD</span>ходьба <span class="k">Shift</span>бегом<br><span class="k">E</span>действие (вентиль — удерживать) <span class="k">Q</span>осмотреть<br><span class="k">H</span>подсказки <span class="k">M</span>звук <span class="k">Esc</span>пауза</div>
+<div id="beta" class="pn">3D не загрузился в этом окне. Откройте страницу в браузере на ПК с поддержкой WebGL.</div>
+
+<div class="ov show" id="ovStart"><div class="box">
+  <h1>Обход энергоблока: бродилка от первого лица</h1>
+  <p>Вы — оперативный персонал энергоблока. Ходите по щиту управления, машзалу питательных насосов, щитовой 6 кВ и фронту котла, рассматривайте оборудование, крутите вентили, нажимайте кнопки и поворачивайте ключи.</p>
+  <div class="modes" id="modes">
+    <button type="button" class="mode sel" data-m="sc"><b>Сценарий: отключение ПЭН-1</b><span>Авария. Питательный насос отключился защитой, резерв не включился по АВР. Уровень в барабане падает: на −50 мм сигнал, на −100 мм защита остановит котёл. Действия оцениваются автоматически.</span></button>
+    <button type="button" class="mode" data-m="free"><b>Свободный осмотр</b><span>Блок в нормальном режиме. Изучайте оборудование без оценки: тренажёр подскажет, если действие было бы ошибкой.</span></button>
+  </div>
+  <div class="ctl"><div><span class="k">W A S D</span> ходьба, <span class="k">Shift</span> бегом</div><div>Мышь — обзор. Щёлкните по сцене, чтобы захватить мышь</div><div><span class="k">E</span> или щелчок — действие; вентиль — удерживать</div><div><span class="k">Q</span> — осмотреть оборудование, <span class="k">H</span> — подсказки</div></div>
+  <div class="fields"><label for="fio">ФИО обучаемого<input id="fio" autocomplete="off" placeholder="Например: Иванов Иван Иванович"></label><label for="post">Должность<input id="post" autocomplete="off" placeholder="Например: машинист энергоблока"></label></div>
+  <div class="acts"><button class="btn pri" id="bGo" type="button">Начать</button><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="cHints"> Подсказки и маркер следующего шага</label></div>
+  <p style="color:var(--mute);font-size:13px;margin-top:14px">Прототип проекта «VR-тренажёр для оперативного персонала ТЭС». Оборудование и значения условные, модель процесса упрощённая. В полной версии та же сцена открывается в VR-шлеме.</p>
+</div></div>
+<div class="ov" id="ovPause"><div class="box" style="max-width:460px">
+  <h2>Пауза</h2><p id="pInfo">Тренировка остановлена. Мышь отпущена.</p>
+  <div style="display:grid;gap:10px;margin-top:14px">
+    <button class="btn pri" id="pResume" type="button">Продолжить</button>
+    <button class="btn" id="pHints" type="button">Подсказки: выкл</button>
+    <button class="btn" id="pSnd" type="button">Звук: вкл</button>
+    <button class="btn" id="pEnd" type="button">Завершить и получить оценку</button>
+    <button class="btn" id="pMenu" type="button">Выйти в главное меню</button>
+  </div>
+  <p style="color:var(--mute);font-size:13px;margin-top:12px">Esc — пауза. Чтобы снова захватить мышь, нажмите «Продолжить» или щёлкните по сцене.</p>
+</div></div>
+<div class="ov" id="ovRep"><div class="box" id="rep" style="max-width:900px"></div></div>
+<div class="ov" id="ovRes"><div class="box" id="res"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=t=>{t=Math.max(0,Math.floor(t));return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const RED=0xd8322e,GRN=0x1f9a4b;
+
+/* ================= Модель и сценарий ================= */
+const STEPS=[
+ {id:'ack',t:'Квитировать сигнализацию на БЩУ',k:'check',tg:'b_ack'},
+ {id:'avr',t:'Проверить, включился ли ПЭН-2 по АВР (осмотреть ключ или насос)',k:'check',tg:'k_pen2'},
+ {id:'start2',t:'Включить резервный ПЭН-2',k:'req',tg:'k_pen2'},
+ {id:'open2',t:'Открыть напорную задвижку ПЭН-2 с БЩУ',k:'req',tg:'b_z2o',after:['start2']},
+ {id:'unload',t:'Снизить нагрузку блока до 160 МВт и ниже',k:'rec',tg:'b_ldn'},
+ {id:'cell1',t:'В щитовой 6 кВ осмотреть ячейку ПЭН-1: какая защита сработала',k:'check',tg:'cell_pen1'},
+ {id:'insp1',t:'Осмотреть ПЭН-1 в машзале',k:'check',tg:'pen1'},
+ {id:'close1',t:'Закрыть вручную напорную задвижку ПЭН-1',k:'req',tg:'v_z1',after:['insp1']},
+ {id:'level',t:'Сверить уровень по водоуказательному стеклу на котле',k:'check',tg:'lvl'},
+ {id:'report',t:'Доложить начальнику смены по телефону',k:'req',tg:'phone',after:['start2']}];
+const LIMIT=480;
+function init(mode){return{mode,load:100,loadSet:100,pen1:mode==='sc'?'trip':'run',pen2:'reserve',pen2t:0,z1:1,z2:0,z2tgt:0,dr1:0,rpk:'auto',feedMan:0,level:0,p:13.8,feed:640,steam:640,leak:0,stable:0,ackd:mode!=='sc',rep:false,lowAl:false,nag:false,insp1:false,z1warn:false,drwarn:false,hiAl:false,trip:null,tripT:0,sirenT:0,resetT:null,endT:null}}
+const GLASS=100; /* видимая шкала водоуказательного стекла, ±мм */
+const fmtL=v=>(v>0?'+':v<0?'−':'')+Math.abs(Math.round(v));
+const lvlSeen=s=>Math.abs(s.level)<=GLASS;
+function alarmText(s){if(s.trip==='rupt')return 'РАЗРЫВ ЭКРАННЫХ ТРУБ';if(s.trip==='low')return 'ЗАЩИТА: УПУСК УРОВНЯ · КОТЁЛ ОТКЛЮЧЁН';if(s.trip==='high')return 'ЗАЩИТА: ЗАБРОС ВОДЫ В ТУРБИНУ';if(!s.ackd)return 'АВАРИЙНОЕ ОТКЛЮЧЕНИЕ ПЭН-1';if(s.lowAl)return 'УРОВЕНЬ В БАРАБАНЕ НИЗКИЙ';if(s.hiAl)return 'УРОВЕНЬ В БАРАБАНЕ ВЫСОКИЙ';return ''}
+let S=null,mode='sc',hints=false;
+const ctx={
+ step(id){if(S.st.mode!=='sc')return;if(S.done[id]==null){S.done[id]=S.t;if(S.first==null)S.first=S.t;const st=STEPS.find(x=>x.id===id);if(st&&(st.after||[]).some(a=>S.done[a]==null))S.order[id]=true;renderTask()}},
+ err(text,cons,cause,crit,opt){opt=opt||{};flash(crit);errSnd(crit);shakeT=Math.max(shakeT,crit?1.2:0.35);
+  if(S.st.mode!=='sc'){log('Учебное замечание: '+text+'. '+cons,'err');if(crit)critBanner('Учебная авария · без оценки',text,cons,6);return}
+  if(crit)critBanner(opt.noEnd?'Критическая ошибка · тренировка продолжается':'Критическая ошибка · тренировка остановлена',text,cons,opt.noEnd?7:0);
+  S.errs.push({t:S.t,text,cons,cause,crit});log(text,'err');if(crit&&!opt.noEnd)ctx.finish('Критическая ошибка')},
+ log:(t,k)=>log(t,k),msg:(who,t)=>log(who+': '+t,'msg'),
+ finish(why){if(!S.end){S.end=why;setTimeout(showRes,why==='Критическая ошибка'?4000:600)}}
+};
+function log(text,k){S.log.unshift({t:S.t,text,k:k||'act'});renderMsgs()}
+function tick(s,dt,t){
+ if(s.resetT!=null){s.resetT-=dt;if(s.resetT<=0){Object.assign(s,init('free'));$('crit').classList.remove('show');log('Блок возвращён в исходное состояние','msg')}return}
+ if(s.pen2==='start'){s.pen2t+=dt;if(s.pen2t>=4){s.pen2='run';log('ПЭН-2 в работе: ток двигателя в норме','act')}}
+ if(s.z2<s.z2tgt)s.z2=Math.min(s.z2tgt,s.z2+0.1*dt);if(s.z2>s.z2tgt)s.z2=Math.max(s.z2tgt,s.z2-0.1*dt);
+ if(s.load>s.loadSet)s.load=Math.max(s.loadSet,s.load-(s.trip?2.5:1.5)*dt);if(s.load<s.loadSet)s.load=Math.min(s.loadSet,s.load+1.5*dt);
+ s.steam=640*s.load/100;
+ const c1=s.pen1==='run'?760*s.z1:0,c2=s.pen2==='run'?760*s.z2:0;
+ s.leak=s.pen1!=='run'&&s.pen2==='run'?0.32*c2*s.z1:0;const eff=Math.max(0,c1+c2-s.leak-120*s.dr1);
+ s.feed=s.rpk==='auto'?clamp(s.steam+8*(0-s.level),0,eff):Math.min(s.feedMan,eff);
+ s.level+=(s.feed-s.steam)*0.0024*dt;s.p=13.8+0.06*(s.load-s.loadSet)+0.002*Math.max(0,-s.level);
+ if(s.level<-50&&!s.lowAl){s.lowAl=true;log('Сигнал: уровень в барабане низкий (−50 мм)','alarm')}
+ if(s.level>-30&&s.lowAl)s.lowAl=false;
+ if(s.level>50&&!s.hiAl){s.hiAl=true;log('Сигнал: уровень в барабане высокий (+50 мм)','alarm')}
+ if(s.level<30&&s.hiAl)s.hiAl=false;
+ if(s.sirenT>0)s.sirenT-=dt;
+ if(s.mode==='sc'&&t>35&&!s.nag&&s.pen2==='reserve'&&!s.trip){s.nag=true;ctx.msg('НСС','Почему не включён резервный насос? Уровень падает!')}
+ if(!s.trip){if(s.level<=-100)tripLow(s);else if(s.level>=100)tripHigh(s)}
+ else if(s.trip==='low'&&s.feed>5){rupture(s);return}
+ if(s.trip==='low'){s.tripT+=dt;if(s.mode==='free'&&s.tripT>45)s.resetT=0.01;if(s.mode==='sc'&&s.tripT>90)ctx.finish('Котёл остановлен защитой')}
+ if(s.endT!=null){s.endT-=dt;if(s.endT<=0){s.endT=null;ctx.finish('Котёл остановлен защитой, подпитка не производилась')}}
+ if(s.mode==='sc'&&!s.trip){s.stable=Math.abs(s.level)<25&&s.pen2==='run'&&s.z2>0.95?s.stable+dt:0;if(s.stable>8&&s.z1<=0.01&&s.rep)ctx.finish('Режим стабилизирован')}
+}
+/* Упуск: защита гасит котёл и закрывает РПК. Любая подача воды после этого — разрыв экранов */
+function tripLow(s){s.trip='low';s.tripT=0;s.loadSet=0;s.rpk='man';s.feedMan=0;s.ackd=false;s.sirenT=8;s.stable=0;fx('trip');
+ ctx.err('Уровень в барабане ниже −100 мм — упуск уровня, защита отключила котёл','Останов энергоблока: горелки погашены, РПК закрыт. Экранные трубы остались без воды и перегреваются','Резервный насос включён поздно или не устранена потеря напора через ПЭН-1',true,{noEnd:true});
+ log('Защита: котёл отключён, горелки погасли, РПК закрыт','alarm');ctx.msg('НСС','Котёл отключился защитой! Что с уровнем? Доложите обстановку.')}
+function tripHigh(s){s.trip='high';s.load=0;s.loadSet=0;s.rpk='man';s.feedMan=0;s.ackd=false;s.sirenT=10;fx('high');
+ ctx.err('Уровень в барабане выше +100 мм — заброс воды в турбину','Гидроудар в турбине, защита остановила энергоблок. Риск повреждения лопаток и упорного подшипника','Перепитка котла: расход питательной воды больше расхода пара, уровень не контролировался',true);
+ log('Защита: заброс воды в турбину, турбина и котёл остановлены','alarm');if(s.mode!=='sc')s.resetT=7}
+function rupture(s){s.trip='rupt';s.sirenT=10;fx('rupt');
+ ctx.err('Подпитка котла после упуска уровня','Разрыв экранных труб: хлопок в топке, пар из котла, топка погасла','Нарушен запрет подпитки при упуске: вода попала в перегретые экранные трубы',true);
+ log('Разрыв экранных труб: пар из котла','alarm');if(s.mode!=='sc')s.resetT=7}
+const pState=p=>({run:'в работе',trip:'отключён защитой',stop:'остановлен',reserve:'в резерве',start:'пуск…'}[p]);
+function startPen2(s,c,where){if(s.pen2!=='reserve')return;s.pen2='start';s.pen2t=0;c.step('start2');c.log('ПЭН-2 включён '+where,'act')}
+function restartPen1(s,c,where){if(s.pen1==='trip'){fx('pen1');c.err('Повторный пуск ПЭН-1, отключённого защитой, без выяснения причины ('+where+')','Возможна авария насоса: разрушение подшипников, пожар маслосистемы','Нарушен запрет повторного пуска оборудования после срабатывания защиты',true);return}
+ if(s.pen1==='stop'){s.pen1='run';c.log('ПЭН-1 включён '+where,'act')}}
+function report(s,c){if(s.rep)return;ringSnd();s.rep=true;c.step('report');
+ if(s.trip==='low'){c.log('Доклад НСС: котёл отключён защитой по упуску уровня, в стекле уровень не виден, подпитку не даю','act');c.msg('НСС','Принял. Подпитку не давать! Котёл расхолаживать по инструкции.');if(s.mode==='sc')s.endT=4;return}
+ if(s.trip){c.log('Доклад НСС: энергоблок остановлен защитой','act');c.msg('НСС','Принял.');return}
+ c.log('Доклад НСС: '+(s.pen2==='run'?'ПЭН-1 отключился защитой, ПЭН-2 в работе, уровень восстанавливается':s.mode==='sc'?'ПЭН-1 отключился, принимаю меры':'режим блока нормальный'),'act');c.msg('НСС',s.mode!=='sc'?'Принял.':s.pen2==='run'?'Принял. Держите уровень, ПЭН-1 выведите в ремонт.':'Срочно включайте резерв!');if(s.mode==='sc'&&s.pen2!=='run'){s.rep=false;S.done.report=undefined}}
+
+/* Описание интерактивного оборудования: n — имя, d — паспорт, i — состояние, E — нажать, H — удерживать, Q — при осмотре */
+const DEF={
+ b_ack:{n:'Кнопка «Квитирование»',d:'Снимает звуковую сигнализацию и подтверждает, что оператор увидел сигналы.',i:s=>s.ackd?'Сигналы квитированы':'Мигает табло «'+alarmText(s)+'»',E:{l:()=>'Квитировать',en:s=>!s.ackd,run:(s,c)=>{s.ackd=true;c.step('ack');c.log(s.trip?'Сигнализация квитирована':'Сигнализация квитирована: ПЭН-1 отключён защитой','act')}}},
+ k_pen1:{n:'Ключ управления ПЭН-1',d:'Дистанционное управление электродвигателем ПЭН-1 6 кВ.',i:s=>'ПЭН-1 '+pState(s.pen1),E:{l:s=>s.pen1==='run'?'Отключить ПЭН-1':'Включить ПЭН-1',en:()=>true,run:(s,c)=>{if(s.pen1==='run'){s.pen1='stop';c.log('ПЭН-1 отключён с БЩУ','act');if(s.mode==='free')c.msg('НСС','Зачем отключили насос? Следите за уровнем')}else restartPen1(s,c,'с БЩУ')}}},
+ k_pen2:{n:'Ключ управления ПЭН-2',d:'Дистанционное управление резервным питательным насосом. АВР должен включать его при отключении ПЭН-1.',i:s=>'ПЭН-2 '+pState(s.pen2)+(s.pen2==='reserve'&&s.mode==='sc'?'. АВР не сработал':''),Q:(s,c)=>{if(s.pen2==='reserve')c.step('avr')},E:{l:s=>s.pen2==='reserve'?'Включить ПЭН-2':'Отключить ПЭН-2',en:s=>s.pen2!=='start',run:(s,c)=>{if(s.pen2==='reserve')startPen2(s,c,'с БЩУ');else{s.pen2='reserve';s.z2tgt=0;c.err('Отключён работающий питательный насос ПЭН-2','Питание котла прекращается, уровень падает','Ошибочное действие ключом управления',false)}}}},
+ b_z2o:{n:'Кнопка «ЗД ПЭН-2 — открыть»',d:'Открывает напорную задвижку ПЭН-2 электроприводом, ход 10 с.',i:s=>'Задвижка открыта на '+Math.round(s.z2*100)+'%',E:{l:()=>'Открыть задвижку',en:s=>s.z2tgt<1,run:(s,c)=>{s.z2tgt=1;if(s.pen2!=='run'&&s.pen2!=='start')c.err('Открыта напорная задвижка неработающего насоса','Обратный ток воды через насос, вращение ротора назад','Нарушен порядок: сначала пуск насоса, затем задвижка',false);c.step('open2');c.log('Напорная задвижка ПЭН-2 открывается','act')}}},
+ b_z2c:{n:'Кнопка «ЗД ПЭН-2 — закрыть»',d:'Закрывает напорную задвижку ПЭН-2.',i:s=>'Задвижка открыта на '+Math.round(s.z2*100)+'%',E:{l:()=>'Закрыть задвижку',en:s=>s.z2tgt>0,run:(s,c)=>{s.z2tgt=0;if(s.pen2==='run'&&s.pen1!=='run')c.err('Закрыта напорная задвижка работающего ПЭН-2','Подача воды в котёл прекращается','Ошибочное действие',false)}}},
+ k_rpk:{n:'Переключатель РПК «Автомат / Ручное»',d:'Регулятор питания котла держит уровень в барабане, меняя расход питательной воды.',i:s=>s.rpk==='auto'?'РПК в автомате':'РПК в ручном режиме',E:{l:s=>s.rpk==='auto'?'Перевести в ручное':'Перевести в автомат',en:()=>true,run:(s,c)=>{if(s.rpk==='auto'){s.rpk='man';s.feedMan=s.feed;c.err('Регулятор питания без необходимости переведён в ручное','Уровень перестаёт поддерживаться автоматически','Лишнее действие в аварийной ситуации',false)}else{s.rpk='auto';c.log('РПК в автомате','act')}}}},
+ b_fup:{n:'Кнопка «РПК — больше»',d:'Ручное управление регулятором питания: прибавляет расход питательной воды на 80 т/ч. Действует только в ручном режиме РПК.',i:s=>s.rpk==='auto'?'РПК в автомате, кнопка не действует':'Задание '+Math.round(s.feedMan)+' т/ч, фактически '+Math.round(s.feed)+' т/ч',E:{l:()=>'Прибавить питание',en:s=>s.rpk==='man'&&s.feedMan<1200,run:(s,c)=>{s.feedMan=Math.min(1200,s.feedMan+80);c.log('РПК: задание питания '+Math.round(s.feedMan)+' т/ч','act')}}},
+ b_fdn:{n:'Кнопка «РПК — меньше»',d:'Ручное управление регулятором питания: убавляет расход питательной воды на 80 т/ч. Действует только в ручном режиме РПК.',i:s=>s.rpk==='auto'?'РПК в автомате, кнопка не действует':'Задание '+Math.round(s.feedMan)+' т/ч, фактически '+Math.round(s.feed)+' т/ч',E:{l:()=>'Убавить питание',en:s=>s.rpk==='man'&&s.feedMan>0,run:(s,c)=>{s.feedMan=Math.max(0,s.feedMan-80);c.log('РПК: задание питания '+Math.round(s.feedMan)+' т/ч','act')}}},
+ b_ldn:{n:'Кнопка «Нагрузка −20 МВт»',d:'Снижает задание мощности блока. Меньше пара — медленнее падает уровень.',i:s=>'Нагрузка '+Math.round(2*s.load)+' МВт, задание '+Math.round(2*s.loadSet),E:{l:()=>'Снизить на 20 МВт',en:s=>s.loadSet>40&&!s.trip,run:(s,c)=>{s.loadSet-=10;if(s.loadSet<=80)c.step('unload');if(s.loadSet<60)c.err('Избыточная разгрузка блока ниже 120 МВт','Недоотпуск мощности в энергосистему','Разгрузка сверх необходимого',false);c.log('Задание нагрузки: '+2*s.loadSet+' МВт','act')}}},
+ b_lup:{n:'Кнопка «Нагрузка +20 МВт»',d:'Повышает задание мощности блока.',i:s=>'Нагрузка '+Math.round(2*s.load)+' МВт',E:{l:()=>'Повысить на 20 МВт',en:s=>s.loadSet<100&&!s.trip,run:(s,c)=>{s.loadSet+=10;if(s.pen1!=='run')c.err('Повышена нагрузка при потере питательного насоса','Расход пара растёт, уровень падает быстрее','Действие противоположно требуемому',false);else c.log('Задание нагрузки: '+2*s.loadSet+' МВт','act')}}},
+ phone:{n:'Телефон: начальник смены',d:'Оперативная связь. Доклад — после первых действий по ликвидации аварии.',i:s=>s.rep?'Доклад сделан':'Готов к связи',E:{l:()=>'Доложить НСС',en:s=>!s.rep,run:report}},
+ phone2:{n:'Телефон в машзале',d:'Оперативная связь с начальником смены.',i:s=>s.rep?'Доклад сделан':'Готов к связи',E:{l:()=>'Доложить НСС',en:s=>!s.rep,run:report}},
+ scr:{n:'Мнемосхема блока',d:'Видеостена БЩУ: схема питания котла, уровень в барабане, состояние насосов и задвижек.',i:s=>'Уровень '+Math.round(s.level)+' мм, питательная вода '+Math.round(s.feed)+' т/ч'},
+ scr2:{n:'Тренд уровня',d:'График уровня в барабане за последние 2 минуты с уставками сигнализации и защиты.',i:s=>'Уровень '+Math.round(s.level)+' мм'},
+ pen1:{n:'ПЭН-1 — питательный электронасос',d:'Подаёт воду из деаэратора в котёл под давлением около 18 МПа. Двигатель 6 кВ, гидромуфта, обратный клапан на напоре.',i:s=>'ПЭН-1 '+pState(s.pen1)+(s.insp1&&s.mode==='sc'?'. Течи нет; обратный клапан неплотный — слышен проток'+(s.leak>5?', ротор вращается назад':''):''),Q:(s,c)=>{if(s.mode==='sc'&&!s.insp1){s.insp1=true;c.step('insp1');c.log('Осмотр ПЭН-1: течи нет, обратный клапан пропускает','chk')}}},
+ pen2:{n:'ПЭН-2 — резервный питательный насос',d:'Резервный насос. Включается по АВР или вручную: ключом на БЩУ, с поста местного управления или из ячейки 6 кВ.',i:s=>'ПЭН-2 '+pState(s.pen2)+(s.pen2==='reserve'&&s.mode==='sc'?'. АВР не сработал':''),Q:(s,c)=>{if(s.pen2==='reserve')c.step('avr')}},
+ v_z1:{n:'Напорная задвижка ПЭН-1',d:'Задвижка с ручным приводом. Закрывают на месте вращением штурвала по часовой стрелке.',i:s=>s.z1<=0.01?'Закрыта':s.z1>=0.99?'Открыта':'Открыта на '+Math.round(s.z1*100)+'%',H:{l:s=>s.z1>0.01?'Закрывать штурвал':'Открывать штурвал',dir:s=>s.z1>0.01?-1:1,apply:(s,dt,c,dir)=>{if(dir<0&&!s.insp1&&!s.z1warn&&s.mode==='sc'){s.z1warn=true;c.err('Задвижка ПЭН-1 закрывается без осмотра насоса','Не выявлена причина отключения и неплотность обратного клапана','Пропущен осмотр оборудования перед операцией',false)}
+   s.z1=clamp(s.z1+dir*dt/6,0,1);if(dir<0&&s.z1===0){c.step('close1');c.log('Напорная задвижка ПЭН-1 закрыта','act');return true}if(dir>0&&s.z1===1){if(s.mode==='sc'&&s.pen1!=='run')c.err('Открыта напорная задвижка остановленного ПЭН-1','Обратный ток воды через насос, потеря питания','Действие противоположно требуемому',false);return true}}}},
+ v_z2:{n:'Напорная задвижка ПЭН-2 с электроприводом',d:'Управляется с БЩУ кнопками «открыть / закрыть». Ход 10 секунд.',i:s=>'Открыта на '+Math.round(s.z2*100)+'%'},
+ v_dr1:{n:'Дренаж напорного трубопровода ПЭН-1',d:'Слив воды из трубопровода при выводе в ремонт. Под давлением открывать нельзя.',i:s=>s.dr1>0.02?'Открыт на '+Math.round(s.dr1*100)+'% — выброс воды':'Закрыт',H:{l:s=>s.dr1>0.01?'Закрывать':'Открывать',dir:s=>s.dr1>0.01?-1:1,apply:(s,dt,c,dir)=>{if(dir>0&&!s.drwarn){s.drwarn=true;c.err('Открыт дренаж напорного трубопровода ПЭН-1 под давлением','Выброс горячей воды около 160 °C, риск ожога, потеря питательной воды','Дренаж открывают только после отключения и сброса давления',false)}s.dr1=clamp(s.dr1+dir*dt/3,0,1);return dir>0?s.dr1===1:s.dr1===0}}},
+ pmu1s:{n:'Пост местного управления ПЭН-1 — «Пуск»',d:'Местный пуск насоса. Используют при проверках и опробовании.',i:s=>'ПЭН-1 '+pState(s.pen1),E:{l:()=>'Нажать «Пуск»',en:()=>true,run:(s,c)=>restartPen1(s,c,'с местного поста')}},
+ pmu1x:{n:'Пост местного управления ПЭН-1 — «Стоп»',d:'Аварийный останов насоса с места.',i:s=>'ПЭН-1 '+pState(s.pen1),E:{l:()=>'Нажать «Стоп»',en:s=>s.pen1==='run',run:(s,c)=>{s.pen1='stop';c.log('ПЭН-1 остановлен с места','act')}}},
+ pmu2s:{n:'Пост местного управления ПЭН-2 — «Пуск»',d:'Местный пуск резервного насоса.',i:s=>'ПЭН-2 '+pState(s.pen2),E:{l:()=>'Нажать «Пуск»',en:s=>s.pen2==='reserve',run:(s,c)=>startPen2(s,c,'с местного поста')}},
+ pmu2x:{n:'Пост местного управления ПЭН-2 — «Стоп»',d:'Аварийный останов насоса с места.',i:s=>'ПЭН-2 '+pState(s.pen2),E:{l:()=>'Нажать «Стоп»',en:s=>s.pen2==='run',run:(s,c)=>{s.pen2='reserve';s.z2tgt=0;c.err('Остановлен с места работающий ПЭН-2','Питание котла прекращается','Ошибочное действие',false)}}},
+ g1:{n:'Манометр на напоре ПЭН-1',d:'Показывает давление за насосом.',i:s=>'Давление '+gp1(s).toFixed(1)+' МПа'},
+ g2:{n:'Манометр на напоре ПЭН-2',d:'Показывает давление за насосом.',i:s=>'Давление '+gp2(s).toFixed(1)+' МПа'},
+ lvl:{n:'Водоуказательное стекло',d:'Прибор прямого действия: вода в стекле стоит на том же уровне, что в барабане. Шкала ±100 мм, за её пределами мениска не видно. Показания сверяют с приборами БЩУ.',i:s=>lvlSeen(s)?'Уровень '+fmtL(s.level)+' мм от среднего':'Уровень не виден',live:s=>lvlSeen(s)?['Уровень '+fmtL(s.level)+' мм','']:['Уровень не виден','al'],Q:(s,c)=>{c.step('level');if(s.mode==='sc')c.log(lvlSeen(s)?'Уровень по водоуказательному стеклу: '+fmtL(s.level)+' мм — совпадает с БЩУ':'Водоуказательное стекло: уровень не виден','chk')}},
+ cell_pen1:{n:'Ячейка КРУ 6 кВ «ПЭН-1»',d:'Питание двигателя ПЭН-1. На двери — лампы положения, ключ и указательные реле защит.',i:s=>'Выключатель '+(s.pen1==='run'?'включён':'отключён')+(s.mode==='sc'?'. Выпал флажок «Защита по вибрации»':''),Q:(s,c)=>{if(s.mode==='sc'&&S.done.cell1==null){c.step('cell1');c.log('Ячейка ПЭН-1: сработала технологическая защита по вибрации подшипников','chk')}},E:{l:s=>s.pen1==='run'?'Отключить ключом':'Включить ключом',en:()=>true,run:(s,c)=>{if(s.pen1==='run'){s.pen1='stop';c.log('ПЭН-1 отключён из ячейки','act')}else restartPen1(s,c,'из ячейки 6 кВ')}}},
+ cell_pen2:{n:'Ячейка КРУ 6 кВ «ПЭН-2»',d:'Питание двигателя ПЭН-2. Ключ позволяет включить насос из распредустройства.',i:s=>'Выключатель '+(s.pen2==='run'||s.pen2==='start'?'включён':'отключён'),Q:(s,c)=>{if(s.pen2==='reserve')c.step('avr')},E:{l:s=>s.pen2==='reserve'?'Включить ключом':'Отключить ключом',en:s=>s.pen2!=='start',run:(s,c)=>{if(s.pen2==='reserve')startPen2(s,c,'из ячейки 6 кВ');else{s.pen2='reserve';s.z2tgt=0;c.err('Отключён работающий ПЭН-2 из ячейки','Питание котла прекращается','Ошибочное действие',false)}}}},
+ cell_in:{n:'Ячейка КРУ 6 кВ «Ввод рабочий»',d:'Ввод питания секции собственных нужд 6 кВ от трансформатора блока.',i:()=>'Включён, напряжение 6,3 кВ'},
+ cell_r:{n:'Ячейка КРУ 6 кВ «Резерв»',d:'Резервная ячейка секции.',i:()=>'Отключена, тележка в ремонтном положении'},
+ dea:{n:'Деаэратор',d:'Удаляет из питательной воды растворённый кислород и служит запасом воды для питательных насосов.',i:()=>'Давление 0,7 МПа, уровень в норме'},
+ boil:{n:'Котёл энергоблока',d:'Барабанный котёл. Уровень воды в барабане держат около среднего. Сигнализация на −50 и +50 мм. Защита: на −100 мм останов котла, на +100 мм останов блока из-за угрозы заброса воды в турбину.',i:s=>(s.trip==='rupt'?'Разрыв экранных труб. ':s.trip?'Отключён защитой. ':'')+'Уровень в барабане '+fmtL(s.level)+' мм, давление пара '+s.p.toFixed(1)+' МПа'},
+};
+const gp1=s=>s.pen1==='run'?18.2*Math.max(.05,s.z1):(s.leak>5?14:0.6);
+const gp2=s=>s.pen2==='run'?18.2:s.pen2==='start'?9:0.6;
+
+/* ================= 3D ================= */
+const view=$('view');
+if(!window.THREE){$('beta').style.display='grid'}
+const T3=window.THREE;
+let R,scene,cam,targets=[],occl=[],solids=[],anim={},canv={};
+function M(c,o){return new T3.MeshStandardMaterial(Object.assign({color:c,roughness:.75,metalness:.15},o||{}))}
+function texCanvas(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');draw(g,w,h);const t=new T3.CanvasTexture(c);t.anisotropy=4;return {c,g,t}}
+function plate(text,w,h,x,y,z,ry,opt){opt=opt||{};const k=texCanvas(512,Math.round(512*h/w),(g,W,H)=>{g.fillStyle=opt.bg||'#f4f1e6';g.fillRect(0,0,W,H);g.strokeStyle=opt.fg||'#1b1b1b';g.lineWidth=6;g.strokeRect(3,3,W-6,H-6);g.fillStyle=opt.fg||'#1b1b1b';g.textAlign='center';g.textBaseline='middle';const ls=String(text).split('\n');const fs=Math.min(H/(ls.length+0.6),opt.fs||200);g.font='600 '+fs+'px Golos Text, sans-serif';ls.forEach((l,i)=>g.fillText(l,W/2,H/2+(i-(ls.length-1)/2)*fs*1.1,W-20))});
+ const m=new T3.Mesh(new T3.PlaneGeometry(w,h),new T3.MeshBasicMaterial({map:k.t}));m.position.set(x,y,z);m.rotation.y=ry||0;scene.add(m);return m}
+function box(w,h,d,mat,x,y,z,o){o=o||{};const m=new T3.Mesh(new T3.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);(o.p||scene).add(m);if(o.solid)solids.push({x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2});if(o.occ)occl.push(m);return m}
+function cyl(r,h,mat,x,y,z,ax,p){const m=new T3.Mesh(new T3.CylinderGeometry(r,r,h,20),mat);m.position.set(x,y,z);if(ax==='x')m.rotation.z=Math.PI/2;if(ax==='z')m.rotation.x=Math.PI/2;(p||scene).add(m);return m}
+function pipe(a,b,r,mat){const v=new T3.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const L=v.length();const m=new T3.Mesh(new T3.CylinderGeometry(r,r,L,14),mat);m.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);m.quaternion.setFromUnitVectors(new T3.Vector3(0,1,0),v.normalize());scene.add(m);return m}
+function tgt(obj,id,anchor){obj.userData.tid=id;targets.push(obj);obj.updateMatrixWorld(true);DEF[id].pos=anchor?new T3.Vector3(...anchor):obj.getWorldPosition(new T3.Vector3())}
+function sprite(text,x,y,z,sc){const k=texCanvas(512,96,(g)=>{g.fillStyle='rgba(12,18,15,.8)';g.fillRect(0,8,512,80);g.fillStyle='#fff';g.font='600 46px Golos Text, sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(text,256,50)});const s=new T3.Sprite(new T3.SpriteMaterial({map:k.t,depthTest:true}));s.scale.set((sc||1.8),(sc||1.8)*0.19,1);s.position.set(x,y,z);scene.add(s);return s}
+function lamp(x,y,z,p){const m=new T3.Mesh(new T3.SphereGeometry(0.04,12,8),new T3.MeshStandardMaterial({color:GRN,emissive:GRN,emissiveIntensity:.9}));m.position.set(x,y,z);m.userData.noHL=true;(p||scene).add(m);return m}
+function setLamp(m,on){const c=on?RED:GRN;m.material.color.setHex(c);m.material.emissive.setHex(c)}
+
+function build(){
+ R=new T3.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(2,devicePixelRatio));view.appendChild(R.domElement);
+ scene=new T3.Scene();scene.background=new T3.Color(0x1a201d);scene.fog=new T3.Fog(0x1a201d,18,45);
+ cam=new T3.PerspectiveCamera(70,1,0.05,120);
+ scene.add(new T3.HemisphereLight(0xf2f5ff,0x404a44,0.75));const dl=new T3.DirectionalLight(0xffffff,0.45);dl.position.set(8,14,6);scene.add(dl);
+ for(const p of [[-14,3.1,-6],[-14,3.1,6],[2,7,-1],[10,7,0]]){const l=new T3.PointLight(0xfff4e0,0.55,22);l.position.set(...p);scene.add(l)}
+ const floorT=texCanvas(512,512,(g,W,H)=>{g.fillStyle='#6e766f';g.fillRect(0,0,W,H);g.strokeStyle='#5c635d';g.lineWidth=4;for(let i=0;i<=4;i++){g.beginPath();g.moveTo(i*W/4,0);g.lineTo(i*W/4,H);g.stroke();g.beginPath();g.moveTo(0,i*H/4);g.lineTo(W,i*H/4);g.stroke()}});floorT.t.wrapS=floorT.t.wrapT=T3.RepeatWrapping;floorT.t.repeat.set(10,6);
+ const fl=new T3.Mesh(new T3.PlaneGeometry(40,24),new T3.MeshStandardMaterial({map:floorT.t,roughness:.9}));fl.rotation.x=-Math.PI/2;scene.add(fl);
+ const lino=new T3.Mesh(new T3.PlaneGeometry(12,24),M(0x5d6f78,{roughness:.6}));lino.rotation.x=-Math.PI/2;lino.position.set(-14,0.005,0);scene.add(lino);
+ // жёлтая разметка прохода
+ const yel=M(0xe3b21c);for(const z of [-3.1,1.1]){const s=box(9,0.01,0.08,yel,3,0.01,z)}
+ // стены
+ const wall=M(0xb9c3b8),wallLow=M(0x6f8a7a);
+ const W=(w,h,d,x,y,z)=>{box(w,h,d,wall,x,y,z,{solid:true,occ:true})};
+ W(40,9,0.3,0,4.5,-12);W(40,9,0.3,0,4.5,12);W(0.3,9,24,-20,4.5,0);W(0.3,9,24,20,4.5,0);
+ // перегородка x=-8 с дверями z∈[-6,-4.5] и z∈[4,5.5]
+ W(0.3,9,6,-8,4.5,-9);W(0.3,9,8.5,-8,4.5,-0.25);W(0.3,9,6.5,-8,4.5,8.75);
+ box(0.3,6.7,1.5,wall,-8,5.65,-5.25,{occ:true});box(0.3,6.7,1.5,wall,-8,5.65,4.75,{occ:true});
+ W(12,3.5,0.3,-14,1.75,0);
+ const ceil=new T3.Mesh(new T3.PlaneGeometry(12,24),M(0xe9ece6));ceil.rotation.x=Math.PI/2;ceil.position.set(-14,3.5,0);scene.add(ceil);
+ for(const [x,z] of [[-14,-6],[-14,6],[-17,-3],[-11,-9]]){const p=new T3.Mesh(new T3.PlaneGeometry(1.2,0.6),new T3.MeshBasicMaterial({color:0xfffbe8}));p.rotation.x=Math.PI/2;p.position.set(x,3.49,z);scene.add(p)}
+ plate('БЩУ\nэнергоблока №1',1.2,0.5,-7.82,2.6,-5.25,Math.PI/2);plate('Щитовая 6 кВ\nсобственных нужд',1.2,0.5,-7.82,2.6,4.75,Math.PI/2);
+ plate('Машинный зал\nпитательные насосы',1.6,0.5,-8.17,2.75,-5.25,-Math.PI/2);
+
+ // ---------- БЩУ ----------
+ box(7,0.8,0.9,M(0x4b5651),-14,0.4,-10.55,{solid:true});
+ const upr=box(7,0.9,0.3,M(0x8fa197),-14,1.25,-10.95,{solid:true,occ:true});
+ const zf=-10.79;
+ const btn=(id,x,col,txt)=>{const m=box(0.13,0.13,0.06,M(col,{roughness:.4}),x,1.22,zf+0.02);tgt(m,id);plate(txt,0.42,0.16,x,1.5,zf+0.001,0,{fs:56});return m};
+ const key=(id,x,txt)=>{const g=new T3.Group();g.position.set(x,1.22,zf+0.03);scene.add(g);box(0.16,0.16,0.04,M(0x222222),0,0,0,{p:g});const h=box(0.05,0.14,0.06,M(0xdadada,{metalness:.5}),0,0,0.04,{p:g});tgt(g,id);plate(txt,0.42,0.16,x,1.5,zf+0.001,0,{fs:56});return {g,h}};
+ btn('b_ack',-17.1,0xf2b417,'Квитир.');
+ const kp1=key('k_pen1',-16.45,'ПЭН-1');anim.kp1=kp1;anim.l1=lamp(-16.45,1.38,zf+0.02);
+ const kp2=key('k_pen2',-15.8,'ПЭН-2');anim.kp2=kp2;anim.l2=lamp(-15.8,1.38,zf+0.02);
+ btn('b_z2o',-15.15,0x2f9c55,'ЗД ПЭН-2\nоткр.');btn('b_z2c',-14.6,0xc4392f,'ЗД ПЭН-2\nзакр.');
+ const kr=key('k_rpk',-13.95,'РПК А/Р');anim.kr=kr;anim.lr=lamp(-13.95,1.38,zf+0.02);
+ btn('b_fup',-13.35,0x8a8f8c,'РПК\nбольше');btn('b_fdn',-12.8,0x8a8f8c,'РПК\nменьше');
+ btn('b_ldn',-12.15,0x3a6fd8,'Нагрузка\n−20');btn('b_lup',-11.6,0x3a6fd8,'Нагрузка\n+20');
+ const ph=new T3.Group();ph.position.set(-11,0.85,-10.4);scene.add(ph);box(0.28,0.08,0.2,M(0xb8432f),0,0,0,{p:ph});box(0.26,0.05,0.06,M(0x2a2a2a),0,0.07,0,{p:ph});tgt(ph,'phone',[-11,0.9,-10.4]);plate('НСС',0.3,0.12,-11,1.5,zf+0.001,0,{fs:60});
+ anim.alarmLamp=box(0.9,0.22,0.04,new T3.MeshStandardMaterial({color:0x553f05,emissive:0x000000}),-14,1.62,zf+0.02);
+ // кресло
+ box(0.6,0.5,0.6,M(0x2f3533),-15.2,0.25,-8.6);box(0.6,0.7,0.1,M(0x2f3533),-15.2,0.85,-8.3);
+ // видеостена и боковой экран
+ canv.main=texCanvas(2048,480,()=>{});const scr=new T3.Mesh(new T3.PlaneGeometry(6.4,1.5),new T3.MeshBasicMaterial({map:canv.main.t}));scr.position.set(-14,2.55,-11.83);scene.add(scr);tgt(scr,'scr');occl.push(scr);
+ canv.side=texCanvas(1024,520,()=>{});const sc2=new T3.Mesh(new T3.PlaneGeometry(3.2,1.62),new T3.MeshBasicMaterial({map:canv.side.t}));sc2.position.set(-19.83,1.9,-6.5);sc2.rotation.y=Math.PI/2;scene.add(sc2);tgt(sc2,'scr2');occl.push(sc2);
+
+ // ---------- Щитовая 6 кВ ----------
+ const cells=[['cell_in','Ввод\nрабочий'],['cell_pen1','ПЭН-1'],['cell_pen2','ПЭН-2'],['cell_r','Резерв']];
+ cells.forEach(([id,txt],i)=>{const x=-18.2+i*1.05;const g=new T3.Group();g.position.set(x,0,11.1);scene.add(g);box(1,2.3,1.2,M(0xc9cfc8),0,1.15,0,{p:g});solids.push({x0:x-0.5,x1:x+0.5,z0:10.5,z1:11.7});
+  box(0.9,0.9,0.02,M(0xb6bdb5),0,1.55,-0.61,{p:g});const lr=lamp(-0.25,1.9,-0.63,g),lg=lamp(-0.1,1.9,-0.63,g);anim[id]={lr,lg};
+  box(0.1,0.1,0.04,M(0x222222),0.25,1.3,-0.63,{p:g});
+  if(id==='cell_pen1'){anim.flag=box(0.12,0.08,0.02,M(0xf2b417,{emissive:0x5a4300}),0.2,1.85,-0.64,{p:g});anim.flag.userData.noHL=true}
+  tgt(g,id,[x,1.4,10.5]);plate(txt,0.6,0.26,x,2.12,10.48,Math.PI,{fs:80})});
+ plate('КРУ 6 кВ · секция 1А',2.4,0.3,-16.6,2.75,11.83,Math.PI,{fs:90});
+ box(3.4,0.02,1,M(0x2d2d2d),-16.6,0.01,9.9);
+ // ---------- Машзал ----------
+ const green=M(0x2e8b57,{roughness:.55}),red=M(0xa8352b,{roughness:.55}),steel=M(0x7d8883,{metalness:.4}),blue=M(0x3f6fa8,{metalness:.2,roughness:.5}),motor=M(0x35584a,{roughness:.5});
+ // деаэратор
+ const dea=cyl(1.3,10,M(0xc2c8c3,{metalness:.3}),1,6.2,-9.3,'x');tgt(dea,'dea',[1,5,-8]);for(const x of [-2.5,1,4.5]){box(0.3,4.9,0.3,steel,x,2.45,-8.6,{solid:true});box(0.3,4.9,0.3,steel,x,2.45,-10,{solid:true})}
+ sprite('Деаэратор',1,7.9,-9.3,2.4);
+ const pump=(id,z,side)=>{const g=new T3.Group();scene.add(g);box(5.6,0.35,1.5,M(0x5b6560),2.5,0.175,z,{p:g});solids.push({x0:-0.3,x1:5.4,z0:z-0.8,z1:z+0.8});
+  cyl(0.6,1.6,blue,1.4,1.0,z,'x',g);const mo=cyl(0.72,2.0,motor,4.1,1.08,z,'x',g);cyl(0.14,0.9,steel,2.65,1.0,z,'x',g);
+  const fan=box(0.06,1.1,0.16,M(0xdadada),5.18,1.08,z,{p:g});box(0.5,0.4,0.6,motor,4.1,1.9,z,{p:g});
+  for(let i=0;i<8;i++){const r=box(0.03,1.5,0.06,M(0x2b453a),3.3+i*0.22,1.08,z,{p:g})}
+  tgt(g,id,[2.5,1.6,z]);sprite(id==='pen1'?'ПЭН-1':'ПЭН-2',2.5,3.3,z,1.6);
+  // всас и напор
+  pipe([0.3,1.0,z],[-0.6,1.0,z],0.22,green);pipe([-0.6,1.0,z],[-0.6,4.4,z],0.22,green);pipe([-0.6,4.4,z],[-0.6,4.4,-9.3],0.22,green);
+  pipe([1.4,1.6,z],[1.4,5.2,z],0.2,green);pipe([1.4,5.2,z],[13.9,5.2,z],0.2,green);
+  return {fan,g}};
+ anim.p1=pump('pen1',-4);anim.p2=pump('pen2',2);
+ // напорная задвижка ПЭН-1 (ручная)
+ box(0.55,0.5,0.55,steel,1.4,2.1,-4);cyl(0.035,0.75,steel,1.4,2.1,-3.5,'z');
+ const wh=new T3.Group();wh.position.set(1.4,2.1,-3.1);scene.add(wh);const tor=new T3.Mesh(new T3.TorusGeometry(0.34,0.035,10,32),M(0xb02a22,{roughness:.4}));wh.add(tor);for(let i=0;i<4;i++){const sp=box(0.66,0.03,0.03,M(0xb02a22),0,0,0,{p:wh});sp.rotation.z=i*Math.PI/4}
+ const knob=cyl(0.03,0.12,M(0x222222),0.34,0,0.06,'z',wh);tgt(wh,'v_z1',[1.4,2.1,-3.1]);anim.wh=wh;plate('ЗД-1 напорная',0.5,0.14,1.4,2.65,-3.71,0,{fs:70});
+ // дренаж ПЭН-1
+ const dr=new T3.Group();dr.position.set(0.7,0.55,-3.2);scene.add(dr);dr.add(new T3.Mesh(new T3.TorusGeometry(0.11,0.02,8,20),M(0x222222)));pipe([0.7,0.55,-3.25],[0.7,0.55,-3.6],0.04,steel);tgt(dr,'v_dr1',[0.7,0.55,-3.2]);anim.dr=dr;plate('Дренаж',0.3,0.1,0.7,0.78,-3.19,0,{fs:70});
+ // напорная задвижка ПЭН-2 с электроприводом
+ box(0.55,0.5,0.55,steel,1.4,2.1,2);const act=box(0.4,0.5,0.4,M(0x2f5f9e),1.4,2.1,1.5);tgt(act,'v_z2',[1.4,2.1,1.4]);plate('ЗД-2 напорная · электропривод',0.7,0.14,1.4,2.6,1.29,Math.PI,{fs:60});anim.z2ind=box(0.08,0.08,0.02,M(GRN,{emissive:GRN}),1.4,2.3,1.29);anim.z2ind.userData.noHL=true;
+ // манометры
+ const gauge=(id,z,face)=>{const k=texCanvas(256,256,()=>{});canv[id]=k;const g=new T3.Mesh(new T3.CircleGeometry(0.16,32),new T3.MeshBasicMaterial({map:k.t}));g.position.set(1.4,1.75,z);g.rotation.y=face;scene.add(g);const rim=new T3.Mesh(new T3.TorusGeometry(0.16,0.015,8,32),steel);rim.position.copy(g.position);rim.rotation.y=face;scene.add(rim);tgt(g,id)};
+ gauge('g1',-3.79,0);gauge('g2',1.79,Math.PI);
+ // посты местного управления
+ const pmu=(ids,z,face,lab)=>{const zz=z;box(0.08,1.2,0.08,steel,-1.4,0.6,zz,{solid:true});box(0.36,0.46,0.18,M(0x9aa39d),-1.4,1.35,zz);const s=box(0.1,0.1,0.05,M(0x1f9a4b),-1.48,1.4,zz+face*0.11);const x=box(0.1,0.1,0.05,M(0xc4392f),-1.32,1.4,zz+face*0.11);tgt(s,ids[0]);tgt(x,ids[1]);plate(lab,0.34,0.1,-1.4,1.68,zz+face*0.095,face>0?0:Math.PI,{fs:70})};
+ pmu(['pmu1s','pmu1x'],-2.9,1,'ПМУ ПЭН-1');pmu(['pmu2s','pmu2x'],0.9,-1,'ПМУ ПЭН-2');
+ // телефон в машзале
+ const ph2=new T3.Group();ph2.position.set(-7.8,1.5,-7);scene.add(ph2);box(0.1,0.4,0.3,M(0xb8432f),0,0,0,{p:ph2});tgt(ph2,'phone2',[-7.8,1.5,-7]);plate('Телефон\nНСС',0.4,0.2,-7.84,1.9,-7,Math.PI/2,{fs:70});
+ // огнетушители
+ for(const z of [-1,6]){cyl(0.09,0.5,M(0xc0241c),-7.7,0.25,z)}
+ // ---------- Фронт котла ----------
+ const boilBox=box(6,9,24,M(0x5f7180,{metalness:.3}),17,4.5,0,{solid:true});tgt(boilBox,'boil',[13.8,3,6]);
+ pipe([13.9,5.2,-4],[13.9,5.2,2],0.2,green);
+ anim.peeps=[];for(let i=0;i<4;i++){const p=new T3.Mesh(new T3.CircleGeometry(0.18,20),new T3.MeshBasicMaterial({color:0xff9a2e}));p.position.set(13.99,1.6+(i%2)*1.2,4+i*1.6);p.rotation.y=-Math.PI/2;scene.add(p);anim.peeps.push(p)}
+ pipe([14,7.5,-11],[14,7.5,11],0.25,red);
+ const lv=new T3.Group();lv.position.set(13.95,0,-1);scene.add(lv);box(0.08,1.6,0.5,M(0x333b38),0,1.6,0,{p:lv});
+ canv.scale=texCanvas(128,512,(g,W,H)=>{g.fillStyle='#f2f0e8';g.fillRect(0,0,W,H);g.font='600 26px sans-serif';for(const v of [100,50,0,-50,-100]){const y=H/2-v*2;g.fillStyle=Math.abs(v)===100?'#c00':Math.abs(v)===50?'#c98a00':'#111';g.fillRect(0,y-(v?3:1),Math.abs(v)===100?128:46,v?6:3);g.fillStyle='#111';g.fillText((v>0?'+':v<0?'−':'')+Math.abs(v),52,y+(v===100?28:v===-100?-10:9))}});
+ const sm=new T3.Mesh(new T3.PlaneGeometry(0.2,1.2),new T3.MeshBasicMaterial({map:canv.scale.t}));sm.position.set(-0.05,1.6,0.12);sm.rotation.y=-Math.PI/2;lv.add(sm);
+ // стекло видит только ±100 мм: 1,13…2,07 м по высоте
+ const glass=new T3.Mesh(new T3.BoxGeometry(0.04,0.94,0.08),new T3.MeshStandardMaterial({color:0xcfe6ff,transparent:true,opacity:.35}));glass.position.set(-0.06,1.6,-0.08);lv.add(glass);
+ for(const y of [1.1,2.1])box(0.08,0.06,0.12,M(0x7d8883,{metalness:.4}),-0.06,y,-0.08,{p:lv});
+ anim.water=new T3.Mesh(new T3.BoxGeometry(0.03,1,0.06),new T3.MeshStandardMaterial({color:0x2f7fd0,emissive:0x0a2a50}));anim.water.position.set(-0.06,1.3,-0.08);lv.add(anim.water);
+ tgt(lv,'lvl',[13.9,1.6,-1]);plate('Водоуказательное стекло',0.9,0.14,13.88,2.55,-1,-Math.PI/2,{fs:70});
+ sprite('Котёл · фронт',13.6,4.2,6,2.4);
+ // маркер подсказки
+ anim.beacon=new T3.Mesh(new T3.ConeGeometry(0.14,0.32,16),new T3.MeshBasicMaterial({color:0x7fd4ff}));anim.beacon.rotation.x=Math.PI;anim.beacon.visible=false;scene.add(anim.beacon);
+ const ro=new ResizeObserver(()=>{const w=view.clientWidth,h=view.clientHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()});ro.observe(view);
+ occl.push(...targets);
+ decor();setupHL();setupFx();
+}
+
+/* ---------- окружение ---------- */
+let clockTex=null,relayTex=null;
+function decor(){
+ const steelC=M(0x6f7f8c,{metalness:.45,roughness:.55}),yel=M(0xe0b020,{roughness:.5}),blk=M(0x222222),band=M(0x56705f),silver=M(0xc7cbcd,{metalness:.5,roughness:.35}),green=M(0x2e8b57,{roughness:.55});
+ const shade=new T3.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.3,depthWrite:false});
+ const flat=(w,d,x,z,mat)=>{const m=new T3.Mesh(new T3.PlaneGeometry(w,d),mat);m.rotation.x=-Math.PI/2;m.position.set(x,0.006,z);scene.add(m);return m};
+ // покраска стен машзала: тёмная панель снизу
+ box(22,1.4,0.04,band,3,0.7,-11.83);box(22,1.4,0.04,band,3,0.7,11.83);
+ for(const [z0,z1] of [[-12,-6],[-4.5,4],[5.5,12]])box(0.04,1.4,z1-z0,band,-7.83,0.7,(z0+z1)/2);
+ for(const [z0,z1] of [[-12,-6],[-4.5,0],[0,4],[5.5,12]])box(0.04,1.1,z1-z0,M(0x7f8f86),-8.17,0.55,(z0+z1)/2);
+ // колонны, подкрановые балки, мостовой кран, фермы, кровля
+ for(const x of [-5,1,7,12.6])for(const z of [-11.55,11.55]){box(0.45,9,0.45,steelC,x,4.5,z,{solid:true});box(0.7,0.08,0.7,steelC,x,0.04,z)}
+ for(const z of [-11.2,11.2])box(22,0.5,0.4,steelC,3,8,z);
+ const cr=new T3.Group();cr.position.set(5,0,0);scene.add(cr);box(0.5,0.7,22.4,yel,0,8.6,0,{p:cr});box(0.5,0.7,22.4,yel,1.7,8.6,0,{p:cr});
+ for(let i=-5;i<=5;i++)box(1.7,0.08,0.12,yel,0.85,8.95,i*2,{p:cr});
+ box(2.3,0.7,1.6,M(0x494d4f),0.85,8.1,6,{p:cr});cyl(0.02,2.6,blk,0.6,6.5,6,null,cr);cyl(0.02,2.6,blk,1.1,6.5,6,null,cr);box(0.7,0.25,0.25,yel,0.85,5.2,6,{p:cr});box(0.12,0.4,0.1,M(0x333333),0.85,4.9,6,{p:cr});
+ const cs=texCanvas(512,96,(g,W,H)=>{g.fillStyle='#e0b020';g.fillRect(0,0,W,H);g.fillStyle='#111';g.font='700 56px Golos Text, sans-serif';g.textAlign='center';g.fillText('Q = 50/12,5 т',W/2,68)});
+ const cp=new T3.Mesh(new T3.PlaneGeometry(2.6,0.48),new T3.MeshBasicMaterial({map:cs.t}));cp.position.set(-0.26,8.6,-4);cp.rotation.y=-Math.PI/2;cr.add(cp);
+ const roof=new T3.Mesh(new T3.PlaneGeometry(22.6,24),M(0x3b423f));roof.rotation.x=Math.PI/2;roof.position.set(2.7,9.4,0);scene.add(roof);
+ for(const x of [-5,1,7,12.6]){box(0.25,0.7,24,steelC,x,9.05,0);for(let z=-10;z<=10;z+=4){const d=box(0.08,0.08,2.6,steelC,x,8.75,z);d.rotation.x=0.45}}
+ // ленточное остекление
+ const sky=new T3.MeshBasicMaterial({color:0xa9cbe2});
+ for(const x of [-2,4,10])for(const [z,ry] of [[-11.82,0],[11.82,Math.PI]]){const w=new T3.Mesh(new T3.PlaneGeometry(4.6,1.5),sky);w.position.set(x,6.7,z);w.rotation.y=ry;scene.add(w);for(let i=-2;i<=2;i++)box(0.06,1.5,0.05,M(0x3a3f3c),x+i*1.15,6.7,z+(ry?-0.01:0.01));box(4.6,0.08,0.06,M(0x3a3f3c),x,6.7,z)}
+ // подвесные светильники
+ for(const x of [-3,3,9])for(const z of [-7,-1,5]){cyl(0.015,1.7,blk,x,8.45,z);cyl(0.32,0.22,M(0x9aa19d,{metalness:.5}),x,7.5,z);const d=new T3.Mesh(new T3.CircleGeometry(0.28,20),new T3.MeshBasicMaterial({color:0xfff2cf}));d.rotation.x=Math.PI/2;d.position.set(x,7.385,z);scene.add(d)}
+ // кабельные лотки
+ box(22,0.08,0.5,M(0x8a9196,{metalness:.4}),3,4.2,-11.4);box(22,0.1,0.42,M(0x1c1c1c),3,4.28,-11.4);
+ box(22,0.08,0.5,M(0x8a9196,{metalness:.4}),3,4.2,11.4);box(22,0.1,0.42,M(0x1c1c1c),3,4.28,11.4);
+ // насосы: тени, кожухи муфт, фланцы, маслобаки
+ for(const z of [-4,2]){flat(6.2,2.1,2.5,z,shade);box(0.95,0.6,0.8,yel,2.65,1.05,z);
+  for(const y of [1.85,2.35])cyl(0.3,0.06,steelC,1.4,y,z);cyl(0.3,0.06,steelC,0.35,1.0,z,'x');cyl(0.32,0.06,steelC,-0.6,1.6,z)}
+ for(const [z,l] of [[-6.3,'Маслобак ПЭН-1'],[4.3,'Маслобак ПЭН-2']]){box(1.4,1,0.8,M(0x7d6a3a),4.6,0.5,z,{solid:true});flat(1.7,1.1,4.6,z,shade);cyl(0.05,1.4,steelC,4.6,1.1,z+(z<0?0.75:-0.75),'z');plate(l,0.8,0.18,4.6,0.75,z+(z<0?0.41:-0.41),z<0?0:Math.PI,{fs:70})}
+ // изоляция коллекторов с маркировочными кольцами (вода — зелёный)
+ for(const z of [-4,2]){const ins=cyl(0.29,10.4,silver,8.7,5.2,z,'x');for(let x=4;x<=13;x+=2)cyl(0.3,0.18,green,x,5.2,z,'x');
+  for(const x of [6,10]){box(0.14,4.9,0.14,steelC,x,2.45,z,{solid:true});box(0.7,0.1,0.14,steelC,x,4.9,z)}}
+ // знаки и пожарное оборудование
+ box(0.04,1.5,0.04,steelC,0.05,0.75,-3.05);plate('Осторожно!\nгорячая вода',0.42,0.24,0.05,1.5,-3.02,0,{bg:'#f3c623',fs:70});
+ for(const z of [-5.25,4.75]){const e=plate('ВЫХОД',0.6,0.2,-7.82,3.15,z,Math.PI/2,{bg:'#1c8c3c',fg:'#ffffff',fs:90})}
+ box(0.2,0.8,0.6,M(0xc0241c),-7.74,1.2,1.5);plate('ПК',0.3,0.16,-7.63,1.35,1.5,Math.PI/2,{bg:'#c0241c',fg:'#ffffff',fs:90});
+ plate('+ Аптечка',0.42,0.2,-7.83,1.6,-1.6,Math.PI/2,{bg:'#ffffff',fg:'#1c8c3c',fs:70});
+ const frame=M(0x3d4441);for(const z of [-6,-4.5,4,5.5])box(0.36,2.3,0.08,frame,-8,1.15,z);for(const zc of [-5.25,4.75])box(0.36,0.1,1.58,frame,-8,2.33,zc);
+ // ---- БЩУ ----
+ relayTex=texCanvas(1024,512,(g,W,H)=>{g.fillStyle='#a9b6ad';g.fillRect(0,0,W,H);let s=7;const rnd=()=>(s=s*16807%2147483647)/2147483647;
+  for(let c=0;c<4;c++){const x0=c*W/4;g.strokeStyle='#6d7a72';g.lineWidth=4;g.strokeRect(x0+6,6,W/4-12,H-12);g.fillStyle='#e8e4d6';g.fillRect(x0+30,24,W/4-60,40);g.fillStyle='#222';g.font='600 22px Golos Text, sans-serif';g.fillText(['Защиты котла','Защиты турбины','Собств. нужды','Технол. сигнализ.'][c],x0+40,52);
+   for(let r=0;r<8;r++)for(let k=0;k<6;k++){const x=x0+40+k*34,y=110+r*44;const v=rnd();g.fillStyle=v<.08?'#e0443c':v<.2?'#3bc26c':'#5a5f5c';g.beginPath();g.arc(x,y,9,0,7);g.fill();g.fillStyle='#e8e4d6';g.fillRect(x-14,y+13,28,8)}}});
+ const rp=new T3.Mesh(new T3.PlaneGeometry(8.8,2.1),new T3.MeshBasicMaterial({map:relayTex.t}));rp.position.set(-14,1.15,-0.76);rp.rotation.y=Math.PI;scene.add(rp);
+ box(8.9,2.3,0.55,M(0x8e9a92),-14,1.15,-0.45,{solid:true});
+ box(1.3,0.04,0.45,M(0x2b2f2d),-14.2,0.82,-10.35);box(0.12,0.04,0.18,M(0x2b2f2d),-13.2,0.82,-10.3);
+ clockTex=texCanvas(320,120,()=>{});const ck=new T3.Mesh(new T3.PlaneGeometry(0.8,0.3),new T3.MeshBasicMaterial({map:clockTex.t}));ck.position.set(-19.83,2.95,-6.5);ck.rotation.y=Math.PI/2;scene.add(ck);
+ plate('Режимная карта\nэнергоблока №1',0.9,0.6,-19.83,1.7,-9.6,Math.PI/2,{bg:'#f4f1e6',fs:70});
+ cyl(0.18,0.6,M(0x3b6e3a),-19.4,0.3,-1.6);const lf=new T3.Mesh(new T3.SphereGeometry(0.4,10,8),M(0x2f7a3a));lf.position.set(-19.4,0.95,-1.6);scene.add(lf);
+ // ---- Щитовая ----
+ box(4.4,0.08,0.5,M(0x8a9196,{metalness:.4}),-16.6,2.95,10.9);box(4.4,0.1,0.42,M(0x1c1c1c),-16.6,3.03,10.9);
+ plate('Средства защиты\nперчатки · боты · указатель 6 кВ',1.2,0.6,-19.83,1.7,6,Math.PI/2,{fs:60});
+ for(const z of [5.6,5.9])box(0.08,0.3,0.14,M(0xe7c23a),-19.78,1.15,z);
+ plate('Не включать!\nработают люди',0.4,0.28,-15.05,1.4,10.465,Math.PI,{bg:'#ffffff',fg:'#c0241c',fs:70});
+ box(0.15,0.3,0.4,M(0xc0241c),-8.25,1.3,8);
+ // ---- Фронт котла ----
+ box(1.6,0.1,22,M(0x50575d,{metalness:.5}),13.15,3.2,0);
+ for(let z=-10;z<=10;z+=2)box(0.05,1,0.05,yel,12.38,3.7,z);box(0.06,0.06,22,yel,12.38,4.2,0);box(0.06,0.06,22,yel,12.38,3.7,0);
+ for(const z of [-10,-6,2,6,10])box(0.16,3.2,0.16,steelC,12.45,1.6,z,{solid:true});
+ for(let z=-11;z<=11;z+=1.5)box(0.02,9,0.03,M(0x4a5966),13.99,4.5,z);
+ for(const z of [-9,-7,8,10])cyl(0.16,9,silver,13.72,4.5,z);
+ const bl=new T3.PointLight(0xff8a2a,0.6,6);bl.position.set(13.3,2,6.4);scene.add(bl);anim.burn=bl;
+ plate('Барабанный котёл · энергоблок №1',1.8,0.3,13.97,4.9,-5,-Math.PI/2,{fs:80});
+}
+/* ---------- подсветка ---------- */
+const HL={},hlMode={};let hintBox=null;
+function setupHL(){for(const o of targets){const id=o.userData.tid,ms=HL[id]||(HL[id]=[]);o.traverse(m=>{if(m.isMesh&&m.material&&m.material.emissive&&!m.userData.noHL){m.material=m.material.clone();ms.push({m,base:m.material.emissive.getHex(),bi:m.material.emissiveIntensity})}})}
+ hintBox=new T3.BoxHelper(targets[0],0x46d2ff);hintBox.material.depthTest=false;hintBox.material.transparent=true;hintBox.renderOrder=10;hintBox.visible=false;scene.add(hintBox)}
+function hintId(){if(!S||!hints||S.st.mode!=='sc')return null;const nx=STEPS.find(x=>S.done[x.id]==null);return nx?nx.tg:null}
+let lastHint=null;
+function applyHL(now){const h=hintId();
+ if(h!==lastHint){lastHint=h;const o=h&&targets.find(t=>t.userData.tid===h);if(o){hintBox.setFromObject(o);hintBox.visible=true}else hintBox.visible=false}
+ if(hintBox.visible)hintBox.material.opacity=0.55+0.45*Math.sin(now/200);
+ for(const id in HL){const md=id===h?'h':id===cur&&id!=='boil'&&id!=='dea'?'c':'';if(!md&&!hlMode[id])continue;hlMode[id]=md;
+  for(const e of HL[id]){const em=e.m.material.emissive;if(md==='h'){const k=0.55+0.4*Math.sin(now/180);em.setRGB(0.04*k,0.4*k,0.85*k);e.m.material.emissiveIntensity=1}else if(md==='c'){em.setRGB(0.2,0.2,0.16);e.m.material.emissiveIntensity=1}else{em.setHex(e.base);e.m.material.emissiveIntensity=e.bi}}}}
+function drawClock(){if(!clockTex)return;const {g,t}=clockTex,d=new Date();g.fillStyle='#111';g.fillRect(0,0,320,120);g.fillStyle='#ff4a3d';g.font='700 76px Golos Text, sans-serif';g.textAlign='center';g.fillText([d.getHours(),d.getMinutes(),d.getSeconds()].map(v=>String(v).padStart(2,'0')).join(':'),160,88);g.textAlign='left';t.needsUpdate=true}
+/* ---------- экраны ---------- */
+function drawMain(s,t){const {g,t:tex}=canv.main;const W=2048,H=480;g.fillStyle='#0b1512';g.fillRect(0,0,W,H);
+ g.fillStyle='#8fa89a';g.font='600 30px Golos Text, sans-serif';g.textAlign='left';g.fillText('Энергоблок №1 · питание котла',30,46);
+ const at=alarmText(s);if(at&&(Math.floor(t*2)%2===0||s.ackd&&s.trip)){const bw=g.measureText(at).width+40;g.fillStyle=s.trip?'#e0443c':'#f2b417';g.fillRect(560,16,bw,44);g.fillStyle=s.trip?'#fff':'#1a1400';g.fillText(at,580,48)}
+ const col=on=>on?'#e0443c':'#2fb565';g.lineWidth=8;
+ const line=(pts,c)=>{g.strokeStyle=c;g.beginPath();g.moveTo(...pts[0]);for(const p of pts.slice(1))g.lineTo(...p);g.stroke()};
+ g.fillStyle='#1d2a25';g.strokeStyle='#cfd9d3';g.lineWidth=4;g.beginPath();g.roundRect?g.roundRect(60,300,300,90,45):g.rect(60,300,300,90);g.fill();g.stroke();g.fillStyle='#dfe8e2';g.font='500 30px Golos Text, sans-serif';g.fillText('Деаэратор',130,355);
+ const fw=s.feed>5?'#3a8fe0':'#55625b';
+ line([[360,345],[420,345],[420,190],[470,190]],'#55625b');line([[420,345],[420,380],[470,380]],'#55625b');
+ line([[550,190],[680,190]],s.pen1==='run'?'#3a8fe0':'#55625b');line([[550,380],[680,380]],s.pen2==='run'?'#3a8fe0':'#55625b');
+ line([[760,190],[860,190],[860,380],[760,380]],fw);line([[860,280],[960,280]],fw);line([[1040,280],[1120,280],[1120,170]],fw);
+ const pumpC=(x,y,on,l)=>{g.fillStyle=col(on);g.beginPath();g.arc(x,y,40,0,7);g.fill();g.strokeStyle='#fff';g.lineWidth=5;g.beginPath();g.moveTo(x-18,y+18);g.lineTo(x,y-22);g.lineTo(x+18,y+18);g.stroke();g.fillStyle='#dfe8e2';g.fillText(l,x-42,y+80)};
+ pumpC(510,190,s.pen1==='run','ПЭН-1');pumpC(510,380,s.pen2==='run'||s.pen2==='start','ПЭН-2');
+ const valve=(x,y,o)=>{g.fillStyle=o>0.5?'#0b1512':'#dfe8e2';g.strokeStyle='#dfe8e2';g.lineWidth=4;g.beginPath();g.moveTo(x-30,y-22);g.lineTo(x+30,y+22);g.lineTo(x+30,y-22);g.lineTo(x-30,y+22);g.closePath();g.fill();g.stroke()};
+ valve(720,190,s.z1);valve(720,380,s.z2);g.fillStyle='#8fa89a';g.font='500 24px Golos Text, sans-serif';g.fillText('ЗД-1',696,250);g.fillText('ЗД-2 '+Math.round(s.z2*100)+'%',680,440);
+ g.strokeStyle='#dfe8e2';g.lineWidth=4;g.strokeRect(960,245,80,70);g.fillStyle='#dfe8e2';g.font='600 34px Golos Text, sans-serif';g.fillText(s.rpk==='auto'?'А':'Р',985,293);g.font='500 24px Golos Text, sans-serif';g.fillText('РПК',975,350);
+ g.strokeStyle='#dfe8e2';g.lineWidth=5;g.beginPath();g.roundRect?g.roundRect(1080,70,420,100,50):g.rect(1080,70,420,100);g.stroke();
+ g.save();g.beginPath();g.roundRect?g.roundRect(1082,72,416,96,48):g.rect(1082,72,416,96);g.clip();const ly=120-clamp(s.level,-110,110)*0.42;g.fillStyle='rgba(58,143,224,.65)';g.fillRect(1080,ly,420,120);g.restore();
+ g.fillStyle='#dfe8e2';g.font='500 26px Golos Text, sans-serif';g.fillText('Барабан',1235,215);
+ const lc=Math.abs(s.level)>75?'#ff6b61':Math.abs(s.level)>50?'#f2b417':'#ffffff';
+ g.fillStyle='#8fa89a';g.font='500 28px Golos Text, sans-serif';g.fillText('Уровень в барабане, мм',1580,80);g.fillStyle=lc;g.font='700 96px Golos Text, sans-serif';g.fillText(fmtL(s.level),1580,180);
+ g.font='500 28px Golos Text, sans-serif';[['Питательная вода',Math.round(s.feed)+' т/ч'],['Расход пара',Math.round(s.steam)+' т/ч'],['Давление пара',s.p.toFixed(1)+' МПа'],['Нагрузка',Math.round(2*s.load)+' МВт']].forEach(([k,v],i)=>{g.fillStyle='#8fa89a';g.fillText(k,1580,250+i*52);g.fillStyle='#fff';g.fillText(v,1850,250+i*52)});
+ tex.needsUpdate=true}
+function drawSide(s){const {g,t:tex}=canv.side;const W=1024,H=520;g.fillStyle='#0b1512';g.fillRect(0,0,W,H);g.fillStyle='#8fa89a';g.font='600 30px Golos Text, sans-serif';g.fillText('Уровень в барабане за 2 мин, мм',30,48);
+ const L=90,Rr=990,T=70,B=490,y=v=>T+(B-T)*(130-clamp(v,-160,130))/290;g.font='500 24px Golos Text, sans-serif';
+ for(const v of [100,50,0,-50,-100]){const a=Math.abs(v);g.strokeStyle=a===100?'#e0443c':a===50?'#f2b417':'#2c3a34';g.lineWidth=v===0?2:3;g.setLineDash(v?[12,10]:[]);g.beginPath();g.moveTo(L,y(v));g.lineTo(Rr,y(v));g.stroke();g.setLineDash([]);g.fillStyle='#8fa89a';g.fillText(fmtL(v),12,y(v)+8)}
+ const h=S.hist.slice(-120);g.strokeStyle='#5fb3ff';g.lineWidth=5;g.beginPath();h.forEach((p,i)=>{const x=L+(Rr-L)*(i/119);i?g.lineTo(x,y(p)):g.moveTo(x,y(p))});g.stroke();tex.needsUpdate=true}
+function drawGauge(id,p){const {g,t:tex}=canv[id];const W=256;g.fillStyle='#f4f2ea';g.beginPath();g.arc(128,128,126,0,7);g.fill();g.strokeStyle='#222';g.lineWidth=3;
+ for(let i=0;i<=25;i++){const a=Math.PI*0.75+i/25*Math.PI*1.5;const r1=i%5?100:88;g.beginPath();g.moveTo(128+Math.cos(a)*r1,128+Math.sin(a)*r1);g.lineTo(128+Math.cos(a)*112,128+Math.sin(a)*112);g.stroke()}
+ g.fillStyle='#222';g.font='600 22px sans-serif';g.textAlign='center';for(const v of [0,5,10,15,20,25]){const a=Math.PI*0.75+v/25*Math.PI*1.5;g.fillText(v,128+Math.cos(a)*70,136+Math.sin(a)*70)}g.fillText('МПа',128,190);
+ const a=Math.PI*0.75+clamp(p,0,25)/25*Math.PI*1.5;g.strokeStyle='#c00';g.lineWidth=5;g.beginPath();g.moveTo(128,128);g.lineTo(128+Math.cos(a)*100,128+Math.sin(a)*100);g.stroke();g.fillStyle='#222';g.beginPath();g.arc(128,128,9,0,7);g.fill();g.textAlign='left';tex.needsUpdate=true}
+
+/* ================= Игрок ================= */
+const P={x:-14,z:-7.6,yaw:0,pitch:-0.12,r:0.3,eye:1.7};
+const keys=new Set();let locked=false,drag=null,holding=false,holdDir=0,holdLatch=false,cur=null,infoOpen=null,infoT=0;
+function collide(x,z){for(const b of solids)if(x>b.x0-P.r&&x<b.x1+P.r&&z>b.z0-P.r&&z<b.z1+P.r)return true;return false}
+function move(dt){const run=keys.has('ShiftLeft')||keys.has('ShiftRight');const sp=(run?4:2.2)*dt;let f=0,s=0;
+ if(keys.has('KeyW')||keys.has('ArrowUp'))f+=1;if(keys.has('KeyS')||keys.has('ArrowDown'))f-=1;if(keys.has('KeyD')||keys.has('ArrowRight'))s+=1;if(keys.has('KeyA')||keys.has('ArrowLeft'))s-=1;
+ if(!f&&!s)return;const n=Math.hypot(f,s);f/=n;s/=n;const dx=(-Math.sin(P.yaw)*f+Math.cos(P.yaw)*s)*sp,dz=(-Math.cos(P.yaw)*f-Math.sin(P.yaw)*s)*sp;
+ if(!collide(P.x+dx,P.z))P.x+=dx;if(!collide(P.x,P.z+dz))P.z+=dz}
+function look(mx,my){P.yaw-=mx*0.0024;P.pitch=clamp(P.pitch-my*0.0024,-1.3,1.3)}
+const ray=T3?new T3.Raycaster():null,ctr=T3?new T3.Vector2(0,0):null;
+function pick(){ray.setFromCamera(ctr,cam);ray.far=3.2;const h=ray.intersectObjects(occl,true)[0];if(!h)return null;let o=h.object;while(o&&!o.userData.tid)o=o.parent;return o?o.userData.tid:null}
+function doE(){if(!cur||!S||!S.run||S.end)return;const d=DEF[cur];if(d.E&&d.E.en(S.st)){clickSnd();d.E.run(S.st,ctx);renderTask()}}
+function doQ(){if(!cur||!S)return;const d=DEF[cur];infoOpen=cur;infoT=8;if(d.Q&&S.run&&!S.end)d.Q(S.st,ctx);renderInfo()}
+
+function bindInput(){
+ const cv=R.domElement;
+ addEventListener('keydown',e=>{if(e.code==='Escape'){if(performance.now()-pauseAt<400)return;if($('ovPause').classList.contains('show'))resume();else if(!locked)openPause();return}if(anyOv())return;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab'].includes(e.code))e.preventDefault();keys.add(e.code);if(e.repeat)return;
+  if(e.code==='KeyE'){holding=true;doE()}if(e.code==='KeyQ')doQ();if(e.code==='KeyH'){hints=!hints;if(hints&&S)S.hintsUsed=true;renderTask()}if(e.code==='KeyM')toggleSnd();});
+ addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyE'){holding=false;holdLatch=false;holdDir=0}});
+ addEventListener('blur',()=>{keys.clear();holding=false});
+ document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===cv;if(!locked)openPause()});document.addEventListener('pointerlockerror',note);
+ cv.addEventListener('mousedown',e=>{if(locked){if(e.button===0){holding=true;doE()}if(e.button===2)doQ();return}drag={x:e.clientX,y:e.clientY,m:0}});
+ addEventListener('mouseup',e=>{if(locked){holding=false;holdLatch=false;holdDir=0;return}if(drag&&drag.m<5&&!anyOv()){if(cur)doE();lock()}drag=null});
+ addEventListener('mousemove',e=>{if(anyOv())return;if(locked){look(e.movementX,e.movementY)}else if(drag){drag.m+=Math.abs(e.movementX)+Math.abs(e.movementY);look(e.movementX*1.2,e.movementY*1.2)}});
+ cv.addEventListener('contextmenu',e=>e.preventDefault());
+}
+
+let pauseAt=0,noteT=0;
+const anyOv=()=>['ovStart','ovRes','ovPause','ovRep'].some(i=>$(i).classList.contains('show'));
+function lock(){if(!R)return;try{const p=R.domElement.requestPointerLock();if(p&&p.catch)p.catch(note)}catch(e){note()}}
+function note(){noteT=4}
+function openPause(){if(!S||!S.run||S.end||anyOv())return;pauseAt=performance.now();S.paused=true;keys.clear();holding=false;$('pHints').textContent='Подсказки: '+(hints?'вкл':'выкл');$('pEnd').style.display=S.st.mode==='sc'?'':'none';$('pInfo').textContent=(S.st.mode==='sc'?'Сценарий «Отключение ПЭН-1», ':'Свободный осмотр, ')+fmt(S.t)+'. Модель остановлена.';$('ovPause').classList.add('show')}
+function resume(){$('ovPause').classList.remove('show');if(S)S.paused=false;lock()}
+$('pResume').onclick=resume;
+function toggleSnd(){muted=!muted;$('pSnd').textContent='Звук: '+(muted?'выкл':'вкл');if(AC&&au.master)au.master.gain.setTargetAtTime(muted?0:0.8,AC.currentTime,0.05)}
+$('pSnd').onclick=toggleSnd;
+$('pHints').onclick=()=>{hints=!hints;if(hints&&S)S.hintsUsed=true;$('pHints').textContent='Подсказки: '+(hints?'вкл':'выкл');renderTask()};
+$('pEnd').onclick=()=>{$('ovPause').classList.remove('show');S.paused=false;ctx.finish('Завершено обучаемым')};
+$('pMenu').onclick=()=>{$('ovPause').classList.remove('show');S.run=false;S.paused=false;$('ovStart').classList.add('show')};
+$('bMenu').onclick=()=>{if(locked){try{document.exitPointerLock()}catch(e){}}else openPause()};
+/* ================= Звук ================= */
+let AC=null,au={},muted=false,holdAct=false;
+function audioInit(){if(AC){try{AC.resume()}catch(e){}return}try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){AC=null;return}
+ const master=AC.createGain();master.gain.value=0.8;master.connect(AC.destination);au.master=master;
+ const len=AC.sampleRate*2,bb=AC.createBuffer(1,len,AC.sampleRate),bd=bb.getChannelData(0);let l=0;for(let i=0;i<len;i++){l=(l+0.02*(Math.random()*2-1))/1.02;bd[i]=l*3.5}
+ const wb=AC.createBuffer(1,len,AC.sampleRate),wd=wb.getChannelData(0);for(let i=0;i<len;i++)wd[i]=Math.random()*2-1;au.noise=wb;
+ const loop=b=>{const s=AC.createBufferSource();s.buffer=b;s.loop=true;s.start();return s};
+ const chain=(src,...nodes)=>{let n=src;for(const x of nodes){n.connect(x);n=x}n.connect(master);return nodes[nodes.length-1]};
+ const G=()=>{const g=AC.createGain();g.gain.value=0;return g};
+ const F=(type,f,q)=>{const b=AC.createBiquadFilter();b.type=type;b.frequency.value=f;if(q)b.Q.value=q;return b};
+ au.hall=chain(loop(bb),F('lowpass',320),G());
+ const o=AC.createOscillator();o.frequency.value=100;o.start();au.mains=chain(o,G());
+ for(const k of ['p1','p2']){const m=AC.createOscillator();m.type='sawtooth';m.frequency.value=k==='p1'?98:101;m.start();au[k]={g:chain(m,F('lowpass',380),G()),n:chain(loop(wb),F('bandpass',1700,0.8),G())}}
+ au.hiss=chain(loop(wb),F('highpass',2400),G());
+ const sf=F('bandpass',700,14);au.sq={g:chain(loop(wb),sf,G()),f:sf};
+ const a=AC.createOscillator();a.type='square';a.frequency.value=880;a.start();au.al={o:a,g:chain(a,F('lowpass',2200),G())};
+ const so=AC.createOscillator();so.type='sawtooth';so.frequency.value=700;so.start();au.sir={o:so,g:chain(so,F('lowpass',2600),G())};
+}
+function setG(g,v,t){if(AC&&g)g.gain.setTargetAtTime(muted?0:v,AC.currentTime,t||0.08)}
+function blip(freq,dur,type,vol,delay){if(!AC||muted)return;const t=AC.currentTime+(delay||0);const o=AC.createOscillator();o.type=type||'sine';o.frequency.value=freq;const g=AC.createGain();g.gain.setValueAtTime(vol||0.15,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);o.connect(g);g.connect(au.master);o.start(t);o.stop(t+dur+0.05)}
+const clickSnd=()=>{blip(2100,0.03,'square',0.05);blip(230,0.09,'sine',0.14)};
+const errSnd=crit=>{blip(150,crit?0.8:0.35,'sawtooth',0.16);blip(112,crit?0.8:0.3,'sawtooth',0.14,crit?0.3:0.2)};
+const ringSnd=()=>{for(const d of [0,0.3,0.9,1.2]){blip(1250,0.12,'sine',0.09,d);blip(1560,0.12,'sine',0.07,d)}};
+function bang(){if(!AC||muted)return;const t=AC.currentTime,s=AC.createBufferSource();s.buffer=au.noise;const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=800;const g=AC.createGain();g.gain.setValueAtTime(0.7,t);g.gain.exponentialRampToValueAtTime(0.001,t+1.4);s.connect(f);f.connect(g);g.connect(au.master);s.start(t);s.stop(t+1.5)}
+function thud(){if(!AC||muted)return;const t=AC.currentTime,o=AC.createOscillator();o.type='sine';o.frequency.setValueAtTime(90,t);o.frequency.exponentialRampToValueAtTime(28,t+0.9);const g=AC.createGain();g.gain.setValueAtTime(0.9,t);g.gain.exponentialRampToValueAtTime(0.001,t+1.3);o.connect(g);g.connect(au.master);o.start(t);o.stop(t+1.4);blip(160,0.6,'triangle',0.2,0.02);bang()}
+function audioUpdate(now){if(!AC||!S)return;const s=S.st,off=!S.run||S.paused||anyOv();const hall=P.x>-8,wall=hall?1:0.25;
+ setG(au.hall,off?0:hall?0.2:0.06);setG(au.mains,off?0:hall?0.025:0.012);
+ for(const [k,z,on] of [['p1',-4,s.pen1==='run'],['p2',2,s.pen2==='run'||s.pen2==='start']]){const d=Math.hypot(P.x-2.5,P.z-z),v=off||!on?0:clamp(1.8/(d+0.6),0,1)*wall;setG(au[k].g,v*0.09,0.3);setG(au[k].n,v*0.05,0.3)}
+ const dd=Math.hypot(P.x-0.7,P.z+3.2);let hv=s.dr1*clamp(2.5/(dd+0.5),0,1)*0.35*wall;if(s.trip==='rupt')hv=Math.max(hv,clamp(8/(Math.hypot(P.x-13.9,P.z-6)+2),0.08,0.55)*(hall?1:0.4));setG(au.hiss,off?0:hv);
+ const sir=!off&&s.sirenT>0;au.sir.o.frequency.setTargetAtTime(650+380*(0.5+0.5*Math.sin(now/260)),AC.currentTime,0.02);setG(au.sir.g,sir?0.07:0,0.05);
+ setG(au.sq.g,off||!holdAct?0:0.1,0.03);if(holdAct)au.sq.f.frequency.setTargetAtTime(620+220*Math.sin(now/95),AC.currentTime,0.02);
+ const alarm=!off&&!sir&&(!s.ackd||s.lowAl||s.hiAl),ph=Math.floor(now/450)%2;au.al.o.frequency.setTargetAtTime(ph?880:660,AC.currentTime,0.005);setG(au.al.g,alarm?(P.x<-8&&P.z<0?0.05:0.022):0,0.01)}
+
+/* ================= Эффекты ошибок ================= */
+let shakeT=0,fxT={smoke:0,spark:0,boil:0},EM={},critTO=0;
+function flash(crit){const f=$('flash');f.classList.remove('fade');f.style.opacity=crit?1:0.75;void f.offsetWidth;f.classList.add('fade');f.style.opacity=0}
+function critBanner(head,text,cons,sec){$('critH').textContent=head;$('critT').textContent=text;$('critC').textContent=cons;$('crit').classList.add('show');clearTimeout(critTO);if(sec)critTO=setTimeout(()=>$('crit').classList.remove('show'),sec*1000)}
+function makeEm(n,color,size,op){const g=new T3.BufferGeometry(),pos=new Float32Array(n*3);for(let i=0;i<n;i++)pos[i*3+1]=-99;g.setAttribute('position',new T3.BufferAttribute(pos,3));
+ const p=new T3.Points(g,new T3.PointsMaterial({color,size,transparent:true,opacity:op,depthWrite:false}));p.frustumCulled=false;scene.add(p);const L=[];for(let i=0;i<n;i++)L.push({x:0,y:-99,z:0,vx:0,vy:0,vz:0,l:0});return {g,pos,L,n,acc:0}}
+function emit(E,rate,dt,spawn){E.acc+=rate*dt;while(E.acc>=1){E.acc-=1;const p=E.L.find(q=>q.l<=0);if(!p){E.acc=0;break}spawn(p)}}
+function stepEm(E,dt,grav,drag){for(let i=0;i<E.n;i++){const p=E.L[i];if(p.l>0){p.l-=dt;p.vy-=grav*dt;const k=1-drag*dt;p.vx*=k;p.vz*=k;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;if(p.y<0.02){p.y=0.02;p.vy*=-0.15;p.vx*=0.5;p.vz*=0.5}}
+ E.pos[i*3]=p.x;E.pos[i*3+1]=p.l>0?p.y:-99;E.pos[i*3+2]=p.z}E.g.attributes.position.needsUpdate=true}
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function setupFx(){EM.water=makeEm(420,0xd6ecff,0.05,0.9);EM.steam=makeEm(160,0xffffff,0.45,0.22);EM.smoke=makeEm(180,0x6d6d6d,0.6,0.35);EM.spark=makeEm(160,0xffa030,0.07,1);EM.boil=makeEm(320,0xf4f4f4,0.9,0.32)}
+function fxStep(dt){if(!EM.water||!S)return;const s=S.st;
+ emit(EM.water,260*s.dr1,dt,p=>{Object.assign(p,{x:0.7+rnd(-.03,.03),y:0.42,z:-3.1,vx:rnd(-.35,.35),vy:rnd(.2,1.2),vz:rnd(2,3.2),l:1.3})});
+ emit(EM.steam,55*s.dr1,dt,p=>{Object.assign(p,{x:0.7+rnd(-.2,.2),y:0.5,z:-2.9+rnd(0,.6),vx:rnd(-.3,.3),vy:rnd(.5,1.1),vz:rnd(.3,1),l:rnd(1.8,2.8)})});
+ if(fxT.smoke>0){fxT.smoke-=dt;emit(EM.smoke,70,dt,p=>{Object.assign(p,{x:rnd(2.9,3.6),y:1.7,z:-4+rnd(-.3,.3),vx:rnd(-.2,.2),vy:rnd(.4,.9),vz:rnd(-.2,.2),l:rnd(2.5,3.5)})})}
+ if(fxT.spark>0){fxT.spark-=dt;emit(EM.spark,320,dt,p=>{Object.assign(p,{x:2.65,y:1.1,z:-4+rnd(-.2,.2),vx:rnd(-2.5,2.5),vy:rnd(.5,3),vz:rnd(-2.5,2.5),l:rnd(.3,.7)})})}
+ if(fxT.boil>0){fxT.boil-=dt;emit(EM.boil,fxT.boil>6?220:90,dt,p=>{Object.assign(p,{x:13.85,y:rnd(1,4.5),z:rnd(2.5,10),vx:rnd(-3,-1),vy:rnd(.3,1.4),vz:rnd(-.6,.6),l:rnd(2,3.5)})})}
+ stepEm(EM.water,dt,9.8,0.3);stepEm(EM.steam,dt,-0.35,0.8);stepEm(EM.smoke,dt,-0.25,0.5);stepEm(EM.spark,dt,9.8,0.5);stepEm(EM.boil,dt,-0.3,0.6)}
+function fx(kind){if(kind==='pen1'){fxT.smoke=6;fxT.spark=1.2;bang()}if(kind==='trip')bang();if(kind==='high'){thud();shakeT=2}if(kind==='rupt'){fxT.boil=9;shakeT=1.6;bang();setTimeout(bang,180)}}
+
+/* ================= Отчёт для работодателя ================= */
+const AKEY='vrtes-walk-attempts';
+function loadAtt(){try{return JSON.parse(localStorage.getItem(AKEY)||'[]')}catch(e){return []}}
+function saveAtt(a){try{localStorage.setItem(AKEY,JSON.stringify(a.slice(-50)))}catch(e){}}
+function dt2(d){const z=v=>String(v).padStart(2,'0');return z(d.getDate())+'.'+z(d.getMonth()+1)+'.'+d.getFullYear()+' '+z(d.getHours())+':'+z(d.getMinutes())}
+function empReport(){const r=S.res,att=loadAtt(),fio=$('fio').value.trim()||'не указан',post=$('post').value.trim()||'не указана';
+ const st=x=>{const d=S.done[x.id];return d==null?(x.k==='rec'?'не выполнено (рекомендовано)':x.k==='check'?'проверка пропущена':'не выполнено'):fmt(d)+(S.order[x.id]?' · не по порядку':'')};
+ const main=r.crit[r.crit.length-1]||r.minor[0];
+ const concl=r.pass&&!S.errs.length&&!r.missChk.length?'Сценарий выполнен без ошибок и пропусков. Рекомендуется закрепить навык на тренировках без подсказок и в усложнённом варианте сценария.':r.pass?'Сценарий выполнен. Рекомендуется повторная тренировка с разбором замечаний: '+[...S.errs.map(e=>e.text.toLowerCase()),...r.missChk.map(x=>'пропущено: '+x.t.toLowerCase())].slice(0,3).join('; ')+'.':'Сценарий не выполнен. Требуется повторная подготовка по сценарию. Главная причина: '+(main?main.cause.toLowerCase():'не выполнены обязательные действия')+'.';
+ const mine=att.slice(-6);
+ const rows=[['Обучаемый',fio],['Должность',post],['Дата и время',dt2(new Date(S.date))],['Сценарий','Авария: отключение питательного насоса ПЭН-1 (энергоблок 200 МВт, условный)'],['Режим',S.hintsUsed?'с подсказками':'без подсказок'],['Итог',r.pass?'ПРОШЁЛ':'НЕ ПРОШЁЛ'],['Время выполнения',fmt(S.t)],['Первое верное действие',S.first!=null?Math.round(S.first)+' с':'—'],['Пуск резервного насоса',S.done.start2!=null?Math.round(S.done.start2)+' с':'не выполнен'],['Ошибки',S.errs.length+(r.crit.length?' (критических: '+r.crit.length+')':'')],['Пропущенные проверки',r.missChk.length+' из '+STEPS.filter(x=>x.k==='check').length]];
+ $('rep').innerHTML=`<div class="paper"><div class="ph"><div><b>Протокол тренажёрной подготовки № ${att.length}</b><span>VR-тренажёр для оперативного персонала ТЭС · прототип · сформирован автоматически</span></div><div class="stamp ${r.pass?'ok':'no'}">${r.pass?'Прошёл':'Не прошёл'}</div></div>
+ <table class="kv">${rows.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</table>
+ <h4>Действия по эталону</h4><div class="scroll"><table class="grid"><thead><tr><th>№</th><th>Действие</th><th>Тип</th><th>Результат</th></tr></thead><tbody>${STEPS.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.t)}</td><td>${{req:'обязательное',check:'проверка',rec:'рекомендовано'}[x.k]}</td><td class="${S.done[x.id]==null&&x.k!=='rec'?'bad':''}">${esc(st(x))}</td></tr>`).join('')}</tbody></table></div>
+ <h4>Ошибки</h4>${S.errs.length?`<ol>${S.errs.map(e=>`<li><b>${fmt(e.t)} · ${esc(e.text)}${e.crit?' (критическая)':''}.</b> Последствия: ${esc(e.cons)}. Причина: ${esc(e.cause)}.</li>`).join('')}</ol>`:'<p>Ошибок нет.</p>'}
+ <h4>Динамика по попыткам</h4><div class="scroll"><table class="grid"><thead><tr><th>Попытка</th><th>Дата</th><th>Итог</th><th>Ошибки</th><th>Время</th></tr></thead><tbody>${mine.map((a,i)=>`<tr><td>${att.length-mine.length+i+1}</td><td>${esc(dt2(new Date(a.d)))}</td><td>${a.pass?'прошёл':'не прошёл'}</td><td>${a.err}</td><td>${fmt(a.t)}</td></tr>`).join('')}</tbody></table></div>
+ <h4>Заключение</h4><p>${esc(concl)}</p><p class="note">Тренажёр не принимает решение о допуске к работе: протокол — информация для работодателя, решение принимается по правилам подготовки персонала организации.</p>
+ <div class="sign"><span>Инструктор ________________</span><span>Обучаемый ________________</span></div></div>
+ <div class="acts" style="margin-top:14px"><button class="btn pri" id="repCopy" type="button">Копировать текст отчёта</button><button class="btn" id="repBack" type="button">Назад к результатам</button><span id="repMsg" style="color:var(--mute)"></span></div>`;
+ $('ovRes').classList.remove('show');$('ovRep').classList.add('show');
+ $('repBack').onclick=()=>{$('ovRep').classList.remove('show');$('ovRes').classList.add('show')};
+ $('repCopy').onclick=()=>{const txt=[`Протокол тренажёрной подготовки № ${att.length}`,...rows.map(([k,v])=>k+': '+v),'','Действия по эталону:',...STEPS.map((x,i)=>`${i+1}. ${x.t} — ${st(x)}`),'','Ошибки:',...(S.errs.length?S.errs.map(e=>`${fmt(e.t)} ${e.text}. Последствия: ${e.cons}. Причина: ${e.cause}.`):['нет']),'','Заключение: '+concl,'Протокол — информация для работодателя; решение о допуске принимает организация.','','Инструктор ________   Обучаемый ________'].join('\n');
+  navigator.clipboard.writeText(txt).then(()=>$('repMsg').textContent='Скопировано').catch(()=>$('repMsg').textContent='Копирование недоступно в этом окне')}}
+/* ================= HUD ================= */
+function renderTask(){if(!S)return;const sc=S.st.mode==='sc';$('tTitle').textContent=sc?'Авария: отключение ПЭН-1':'Свободный осмотр';
+ $('tSub').textContent=sc?'Ликвидируйте аварию и доложите начальнику смены'+(hints?'':' · H — показать шаги'):'Подойдите к оборудованию: Q — осмотреть, E — действие';
+ const nx=STEPS.find(x=>S.done[x.id]==null);
+ $('tList').innerHTML=sc&&hints?STEPS.map(x=>`<li class="${S.done[x.id]!=null?'d':x===nx?'nx':''}">${esc(x.t)}</li>`).join(''):'';
+ const b=anim.beacon;if(b){const tg=sc&&hints&&nx?DEF[nx.tg]:null;b.visible=!!tg;if(tg)b.userData.p=tg.pos}}
+function renderMsgs(){$('msgs').innerHTML=S.log.slice(0,5).map(l=>`<div class="${l.k}"><time>${fmt(l.t)}</time>${esc(l.text)}</div>`).join('')}
+function renderParams(){const s=S.st;const it=[['Уровень',fmtL(s.level)+' мм',Math.abs(s.level)>75?'bad':Math.abs(s.level)>50?'warn':''],['Пит. вода',Math.round(s.feed)+' т/ч',''],['Нагрузка',Math.round(2*s.load)+' МВт','']];
+ $('params').innerHTML=it.map(([k,v,c])=>`<div class="${c}"><small>${k}</small><b>${v.replace('-','−')}</b></div>`).join('')}
+function where(){return P.x<-8?(P.z<0?'БЩУ энергоблока №1':'Щитовая 6 кВ собственных нужд'):P.x>11?'Фронт котла':'Машзал · питательные насосы'}
+function renderPrompt(){const p=$('prompt');$('cross').classList.toggle('on',!!cur);if(!cur||!S){p.style.display='none';return}const d=DEF[cur],s=S.st;p.style.display='block';$('pName').textContent=d.n;const lv=d.live?d.live(s):['',''];$('pLive').textContent=lv[0];$('pLive').className=lv[1];
+ const parts=[];if(d.E)parts.push(d.E.en(s)?`<span class="k">E</span>${esc(d.E.l(s))}`:`<span style="opacity:.6">${esc(d.E.l(s))} — недоступно</span>`);if(d.H)parts.push(`<span class="k">E</span>удерживать: ${esc(d.H.l(s))}`);parts.push(`<span class="k">Q</span>осмотреть`);
+ $('pAct').innerHTML=parts.join(' &nbsp; ');$('holdbar').style.display=d.H?'block':'none';if(d.H){const v=cur==='v_z1'?1-s.z1:s.dr1;$('holdi').style.width=Math.round(v*100)+'%'}}
+function renderInfo(){const i=$('info');if(!infoOpen||!S){i.style.display='none';return}const d=DEF[infoOpen];i.style.display='block';$('iN').textContent=d.n;$('iS').textContent=d.i(S.st);$('iD').textContent=d.d}
+
+/* ================= Цикл ================= */
+let last=performance.now(),acc=0,ui=0,scrT=0;
+function frame(now){const dt=Math.min(0.1,(now-last)/1000);last=now;
+ if(S&&S.run&&!S.end&&!S.paused){move(dt);acc+=dt;while(acc>=0.1&&!S.end){acc-=0.1;S.t+=0.1;tick(S.st,0.1,S.t);if(Math.round(S.t*10)%10===0)S.hist.push(S.st.level)}
+  if(S.st.mode==='sc'&&S.t>=LIMIT)ctx.finish('Время сценария истекло');
+  cur=pick();
+  holdAct=false;if(holding&&cur&&DEF[cur].H&&!holdLatch){holdAct=true;const d=DEF[cur];if(!holdDir)holdDir=d.H.dir(S.st);if(d.H.apply(S.st,dt,ctx,holdDir)){holdLatch=true;holdDir=0}}
+  if(infoOpen){infoT-=dt;if(infoT<=0||cur!==infoOpen&&infoT<6)infoOpen=null}
+  ui+=dt;if(ui>0.2){ui=0;renderParams();renderPrompt();renderInfo();$('clock').textContent=fmt(S.t);$('where').innerHTML=noteT>0?'<span id="note">Щёлкните по сцене, чтобы снова захватить мышь</span>':esc(where())}}
+ if(noteT>0)noteT-=dt;
+ if(R&&S){const s=S.st;scrT+=dt;if(scrT>0.35){scrT=0;drawMain(s,S.t);drawSide(s);drawGauge('g1',gp1(s));drawGauge('g2',gp2(s));drawClock()}
+  setLamp(anim.l1,s.pen1==='run');setLamp(anim.l2,s.pen2==='run'||s.pen2==='start');setLamp(anim.lr,s.rpk==='auto');
+  anim.kp1.h.rotation.z=s.pen1==='run'?-0.8:0;anim.kp2.h.rotation.z=s.pen2==='run'||s.pen2==='start'?-0.8:0;anim.kr.h.rotation.z=s.rpk==='auto'?-0.8:0.8;
+  const bl=!s.ackd&&Math.floor(S.t*2)%2===0;anim.alarmLamp.material.emissive.setHex(bl?(s.trip?0xe0443c:0xf2b417):(s.lowAl||s.hiAl||s.trip?0x6a4b00:0x000000));
+  if(s.pen1==='run')anim.p1.fan.rotation.x+=dt*20;else if(s.leak>5)anim.p1.fan.rotation.x-=dt*3;if(s.pen2==='run')anim.p2.fan.rotation.x+=dt*20;
+  anim.wh.rotation.z=-(1-s.z1)*Math.PI*8;anim.dr.rotation.z=s.dr1*Math.PI*4;setLamp(anim.z2ind,s.z2>0.5);
+  {const vis=lvlSeen(s);anim.water.visible=vis;if(vis){const h=Math.max(0.004,(s.level+GLASS)*0.0047);anim.water.scale.y=h;anim.water.position.y=1.13+h/2}}
+  if(anim.flag)anim.flag.visible=s.mode==='sc';
+  for(const [id,on] of [['cell_in',true],['cell_pen1',s.pen1==='run'],['cell_pen2',s.pen2==='run'||s.pen2==='start'],['cell_r',false]]){const a=anim[id];a.lr.material.emissiveIntensity=on?1:0.05;a.lg.material.emissiveIntensity=on?0.05:1;a.lr.material.color.setHex(RED);a.lr.material.emissive.setHex(RED);a.lg.material.color.setHex(GRN);a.lg.material.emissive.setHex(GRN)}
+  applyHL(now);
+  const b=anim.beacon;if(b.visible&&b.userData.p){b.position.set(b.userData.p.x,b.userData.p.y+0.45+Math.sin(now/250)*0.06,b.userData.p.z)}
+  fxStep(S.run&&!S.paused?dt:0);audioUpdate(now);
+  const pc=!s.trip?0xff9a2e:s.trip==='rupt'?0x141414:0x5a1d0a;for(const p of anim.peeps||[])p.material.color.setHex(pc);if(anim.burn)anim.burn.intensity=!s.trip?0.6:s.trip==='rupt'?0:0.1;
+  let sx=0,sy=0;if(shakeT>0){shakeT-=dt;sx=rnd(-1,1)*0.05*Math.min(1,shakeT);sy=rnd(-1,1)*0.04*Math.min(1,shakeT)}
+  cam.position.set(P.x+sx,P.eye+sy,P.z);cam.rotation.set(P.pitch,P.yaw,0,'YXZ');R.render(scene,cam)}
+ requestAnimationFrame(frame)}
+
+/* ================= Старт и оценка ================= */
+function start(){S={st:init(mode),t:0,run:true,done:{},order:{},errs:[],log:[],hist:[],first:null,end:null,date:Date.now(),hintsUsed:hints};shakeT=0;fxT.smoke=0;fxT.spark=0;fxT.boil=0;clearTimeout(critTO);$('crit').classList.remove('show');
+ P.x=-14;P.z=-7.6;P.yaw=0;P.pitch=-0.12;infoOpen=null;
+ if(mode==='sc'){log('Сигнал: аварийное отключение ПЭН-1','alarm');ctx.msg('НСС','Отключился ПЭН-1! Действуйте по инструкции, жду доклада.')}else log('Свободный осмотр. Блок в нормальном режиме. Ошибки не оцениваются, но тренажёр предупредит о них.','msg');
+ renderTask();renderParams()}
+function evaluate(){const req=STEPS.filter(x=>x.k==='req'),chk=STEPS.filter(x=>x.k==='check');const missReq=req.filter(x=>S.done[x.id]==null),missChk=chk.filter(x=>S.done[x.id]==null);const crit=S.errs.filter(e=>e.crit),minor=S.errs.filter(e=>!e.crit);
+ return {pass:!crit.length&&!missReq.length&&minor.length<=2&&S.end!=='Время сценария истекло',missReq,missChk,crit,minor}}
+function showRes(){S.run=false;keys.clear();holding=false;try{document.exitPointerLock&&document.exitPointerLock()}catch(e){}
+ if(S.st.mode!=='sc'){$('ovStart').classList.add('show');return}
+ $('crit').classList.remove('show');const r=evaluate();S.res=r;const main=r.crit[r.crit.length-1]||r.minor[0];if(!S.saved){S.saved=true;const a=loadAtt();a.push({d:S.date,pass:r.pass,err:S.errs.length,t:Math.round(S.t),hints:!!S.hintsUsed});saveAtt(a)}
+ const st=x=>{const d=S.done[x.id];if(d==null)return x.k==='rec'?['wa-c','—','не выполнено (рекомендовано)']:['no-c','✗',x.k==='check'?'проверка пропущена':'не выполнено'];return S.order[x.id]?['wa-c','!',fmt(d)+' · не по порядку']:['ok-c','✓',fmt(d)]};
+ $('res').innerHTML=`<div class="verdict ${r.pass?'ok':'no'}">${r.pass?'Прошёл':'Не прошёл'}</div><p>Авария: отключение ПЭН-1 · ${esc(S.end)}</p>
+ <div class="kpi"><div><small>Первое верное действие</small><b>${S.first!=null?Math.round(S.first)+' с':'—'}</b></div><div><small>До пуска ПЭН-2</small><b>${S.done.start2!=null?Math.round(S.done.start2)+' с':'—'}</b></div><div><small>Ошибки</small><b>${S.errs.length}${r.crit.length?' · '+r.crit.length+' крит.':''}</b></div><div><small>Пропущенные проверки</small><b>${r.missChk.length} из ${STEPS.filter(x=>x.k==='check').length}</b></div><div><small>Время</small><b>${fmt(S.t)}</b></div></div>
+ <div class="two"><div><h4>Эталонная последовательность</h4><ol class="etal">${STEPS.map((x,i)=>{const [c,m,tx]=st(x);return `<li><span class="${c}">${m}</span><span>${i+1}. ${esc(x.t)}${x.k==='check'?' <small style="color:var(--mute)">(проверка)</small>':''}</span><span class="t">${esc(tx)}</span></li>`}).join('')}</ol></div>
+ <div><h4>${S.errs.length?'Ошибки и последствия':'Ошибок нет'}</h4><ol class="errs">${S.errs.map(e=>`<li><b class="${e.crit?'no-c':''}">${fmt(e.t)} · ${esc(e.text)}${e.crit?' (критическая)':''}</b><small>Последствия: ${esc(e.cons)}</small><small>Причина: ${esc(e.cause)}</small></li>`).join('')}</ol>
+ ${main?`<p><b>Главная причина:</b> ${esc(main.cause)}</p>`:''}${r.missReq.length?`<p><b>Не выполнено:</b> ${r.missReq.map(x=>esc(x.t)).join('; ')}</p>`:''}</div></div>
+ <div class="acts" style="margin-top:16px"><button class="btn pri" id="rAgain" type="button">Повторить</button><button class="btn" id="rRep" type="button">Отчёт для работодателя</button><button class="btn" id="rMenu" type="button">В меню</button></div>`;
+ $('ovRes').classList.add('show');$('rAgain').onclick=()=>{$('ovRes').classList.remove('show');start();lock()};$('rMenu').onclick=()=>{$('ovRes').classList.remove('show');$('ovStart').classList.add('show')};$('rRep').onclick=empReport}
+for(const b of document.querySelectorAll('.mode'))b.onclick=()=>{mode=b.dataset.m;for(const x of document.querySelectorAll('.mode'))x.classList.toggle('sel',x===b)};
+$('bGo').onclick=()=>{hints=$('cHints').checked;audioInit();$('ovStart').classList.remove('show');start();lock()};
+if(window.__VRT_TEST)window.__vrt={act(id){cur=id;doE()},inspect(id){cur=id;doQ()},hold(id,sec){const d=DEF[id].H,dir=d.dir(S.st);for(let i=0;i<sec*20;i++){if(d.apply(S.st,0.05,ctx,dir))break}},S:()=>S};
+if(T3){build();bindInput();S={st:init('free'),t:0,run:false,done:{},order:{},errs:[],log:[],hist:[],first:null,end:null};drawMain(S.st,0);drawSide(S.st);drawGauge('g1',gp1(S.st));drawGauge('g2',gp2(S.st));requestAnimationFrame(frame)}
+}
+</script>
+</body>
+</html>
